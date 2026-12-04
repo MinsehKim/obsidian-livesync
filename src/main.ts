@@ -133,6 +133,7 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
             replication: services.replication,
             storageAccess: storageAccess,
             fileReflectionProvenance: createFileReflectionProvenance(services.keyValueDB, true),
+            keyValueDB: services.keyValueDB,
         });
         const rebuilder = new ObsidianRebuilder({
             path: services.path,

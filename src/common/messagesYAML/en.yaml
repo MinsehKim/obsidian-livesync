@@ -2646,3 +2646,15 @@ Desktop only. Allow sleep on this device even when the general option is disable
     disabled.
 Enable advanced mode: Enable advanced mode
 Enable power user mode: Enable power user mode
+offlineScanner:
+    msgConfirmOfflineDeletions: |-
+        ${count} files are in the local database but missing from storage. They appear to have been deleted while LiveSync was not running. This is more than the ${limit} deletions which are recorded without confirmation.
+
+        If the vault folder is only partly available, for example just after restoring a backup, recording these deletions will delete the files on every device.
+
+        ${paths}
+    msgMoreOfflineDeletions: "…and ${count} more"
+    optionDeleteEverywhere: Delete on other devices too
+    optionLater: Decide later
+    optionRestore: Restore the files
+    titleConfirmOfflineDeletions: Files deleted while LiveSync was not running

@@ -7833,6 +7833,30 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         zh: "关闭",
         "zh-tw": "關閉",
     },
+    "offlineScanner.msgConfirmOfflineDeletions": {
+        def: "${count} files are in the local database but missing from storage. They appear to have been deleted while LiveSync was not running. This is more than the ${limit} deletions which are recorded without confirmation.\n\nIf the vault folder is only partly available, for example just after restoring a backup, recording these deletions will delete the files on every device.\n\n${paths}",
+        ko: "로컬 데이터베이스에는 있지만 저장소에는 없는 파일이 ${count}개 있습니다. LiveSync가 꺼져 있는 동안 지워진 것으로 보입니다. 확인 없이 기록하는 삭제 한도(${limit}개)를 넘었습니다.\n\n백업을 되돌린 직후처럼 보관함 폴더가 일부만 보이는 상태라면, 이 삭제를 기록할 때 모든 기기에서 파일이 지워집니다.\n\n${paths}",
+    },
+    "offlineScanner.msgMoreOfflineDeletions": {
+        def: "…and ${count} more",
+        ko: "…그 밖에 ${count}개",
+    },
+    "offlineScanner.optionDeleteEverywhere": {
+        def: "Delete on other devices too",
+        ko: "다른 기기에서도 지우기",
+    },
+    "offlineScanner.optionLater": {
+        def: "Decide later",
+        ko: "나중에",
+    },
+    "offlineScanner.optionRestore": {
+        def: "Restore the files",
+        ko: "되살리기",
+    },
+    "offlineScanner.titleConfirmOfflineDeletions": {
+        def: "Files deleted while LiveSync was not running",
+        ko: "LiveSync가 꺼져 있는 동안 지워진 파일",
+    },
     Ok: {
         def: "Ok",
         es: "Aceptar",
