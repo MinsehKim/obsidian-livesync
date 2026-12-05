@@ -2648,7 +2648,7 @@ Enable advanced mode: Enable advanced mode
 Enable power user mode: Enable power user mode
 offlineScanner:
     msgConfirmDeferredOfflineDeletions: |-
-        ${count} files are in the local database but missing from storage. LiveSync is asking again because you chose to decide later about files which are still missing.
+        ${count} files are in the local database but missing from storage. LiveSync is asking again because an earlier question about files which are still missing has not been settled.
 
         If the vault folder is only partly available, for example just after restoring a backup, recording these deletions will delete the files on every device.
 

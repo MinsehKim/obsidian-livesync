@@ -45,7 +45,7 @@ const labels =
               restore: "되살리기",
               later: "나중에",
               overLimit: "확인 없이 기록하는 삭제 한도",
-              askingAgain: "앞서 '나중에'를 고른 파일이 아직 없어서 다시 묻습니다",
+              askingAgain: "아직 정해지지 않은 것이 남아 있어 다시 묻습니다",
           }
         : {
               title: "Files deleted while LiveSync was not running",
@@ -53,7 +53,7 @@ const labels =
               restore: "Restore the files",
               later: "Decide later",
               overLimit: "recorded without confirmation",
-              askingAgain: "asking again because you chose to decide later",
+              askingAgain: "asking again because an earlier question",
           };
 
 const noteCount = 30;
