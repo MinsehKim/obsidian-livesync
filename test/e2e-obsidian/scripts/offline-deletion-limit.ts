@@ -330,8 +330,33 @@ async function main(): Promise<void> {
             `offline-deletion-limit-${language || "en"}-asking-again.png`,
             stillMissingPaths
         );
+        // A scan which is requested while the question is open waits behind the start-up scan, as the command
+        // 'Scan storage and database again' does. The answer has to cover that scan too.
+        await evalObsidianJson(
+            cliBinary,
+            [
+                "(async()=>{",
+                "const services=app.plugins.plugins['obsidian-livesync'].core.services;",
+                "window.__e2eQueuedScan=services.vault.scanVault(true);",
+                "return JSON.stringify(true);",
+                "})()",
+            ].join(""),
+            session!.cliEnv
+        );
         await answerConfirmation(session!, "dismiss");
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
+        // The queued scan finishes without a second question. Had it asked, this would wait for an answer.
+        const queuedScan = await evalObsidianJson<{ completed: boolean }>(
+            cliBinary,
+            "(async()=>JSON.stringify({completed:(await window.__e2eQueuedScan)===true}))()",
+            session!.cliEnv
+        );
+        assertEqual(queuedScan.completed, true, "The scan which waited behind the question did not complete.");
+        assertEqual(
+            await confirmationIsVisible(session!),
+            false,
+            "The scan which waited behind the question asked again."
+        );
         await waitForStates(
             cliBinary,
             session!.cliEnv,
@@ -340,7 +365,9 @@ async function main(): Promise<void> {
             (s) => !s.exists && s.hasMetadata && !s.metadataDeleted && s.lastSeen
         );
         await waitForStates(cliBinary, session!.cliEnv, putBackPaths, "Notes put back", (s) => s.exists);
-        console.log("Nine missing notes under the limit were asked about again, and kept.");
+        console.log(
+            "Nine missing notes under the limit were asked about again, and kept, also by a scan which waited."
+        );
         await stop();
 
         // 3. A dismissed dialogue is remembered as well; restoring writes the notes back.
