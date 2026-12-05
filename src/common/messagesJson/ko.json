@@ -715,7 +715,7 @@
     "obsidianLiveSyncSettingTab.warnNoAdmin": "⚠ 관리자 권한이 없습니다.",
     "Of course, we can back up the data before proceeding.": "물론 진행하기 전에 데이터를 백업할 수 있습니다.",
     "Off": "꺼짐",
-    "offlineScanner.msgConfirmOfflineDeletions": "로컬 데이터베이스에는 있지만 저장소에는 없는 파일이 ${count}개 있습니다. LiveSync가 꺼져 있는 동안 지워진 것으로 보입니다. 확인 없이 기록하는 삭제 한도(${limit}개)를 넘었습니다.\n\n백업을 되돌린 직후처럼 보관함 폴더가 일부만 보이는 상태라면, 이 삭제를 기록할 때 모든 기기에서 파일이 지워집니다.\n\n${paths}",
+    "offlineScanner.msgConfirmOfflineDeletions": "로컬 데이터베이스에는 있지만 저장소에는 없는 파일이 ${count}개 있습니다. LiveSync가 꺼져 있는 동안 지워진 것으로 보입니다. 확인 없이 기록하는 삭제 한도(${limit}개)를 넘었습니다.\n\n백업을 되돌린 직후처럼 보관함 폴더가 일부만 보이는 상태라면, 이 삭제를 기록할 때 모든 기기에서 파일이 지워집니다.\n\n${paths}\n\nLiveSync가 꺼져 있는 동안 이 파일들을 옮기거나 이름을 바꿨다면 '다른 기기에서도 지우기'를 고르세요. 새 위치의 파일은 그대로 남습니다.",
     "offlineScanner.msgMoreOfflineDeletions": "…그 밖에 ${count}개",
     "offlineScanner.optionDeleteEverywhere": "다른 기기에서도 지우기",
     "offlineScanner.optionLater": "나중에",

@@ -2653,6 +2653,8 @@ offlineScanner:
         If the vault folder is only partly available, for example just after restoring a backup, recording these deletions will delete the files on every device.
 
         ${paths}
+
+        If you moved or renamed these files while LiveSync was not running, choose 'Delete on other devices too'. The files stay at their new paths.
     msgMoreOfflineDeletions: "…and ${count} more"
     optionDeleteEverywhere: Delete on other devices too
     optionLater: Decide later
