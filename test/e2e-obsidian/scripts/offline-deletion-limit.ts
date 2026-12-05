@@ -6,10 +6,12 @@
  * from disk while Obsidian is stopped. The following launches check, in order:
  *
  * 1. the dialogue opens, and dismissing it keeps the Metadata and last-seen records;
- * 2. the dialogue opens again, and restoring writes the notes back;
- * 3. three notes come back while the dialogue is open, and restoring leaves them as they came back;
- * 4. three notes come back while the dialogue is open, and confirming records only the other deletions;
- * 5. five removed notes stay under the limit and are recorded without a dialogue.
+ * 2. eight notes are put back, so nine remain missing, which is under the limit: the dialogue still opens,
+ *    because the earlier answer left those notes for later, and it says so;
+ * 3. the dialogue opens once more after an explicit 'later', and restoring writes the notes back;
+ * 4. notes come back while the dialogue is open, and restoring leaves them as they came back;
+ * 5. notes come back while the dialogue is open, and confirming records only the other deletions;
+ * 6. five removed notes stay under the limit and are recorded without a dialogue.
  *
  * No remote service is required. Set E2E_OFFLINE_DELETION_LANGUAGE=ko to run the
  * scenario with the Korean catalogue.
@@ -41,12 +43,16 @@ const labels =
               delete: "다른 기기에서도 지우기",
               restore: "되살리기",
               later: "나중에",
+              overLimit: "확인 없이 기록하는 삭제 한도",
+              askingAgain: "앞서 '나중에'를 고른 파일이 아직 없어서 다시 묻습니다",
           }
         : {
               title: "Files deleted while LiveSync was not running",
               delete: "Delete on other devices too",
               restore: "Restore the files",
               later: "Decide later",
+              overLimit: "recorded without confirmation",
+              askingAgain: "asking again because you chose to decide later",
           };
 
 const noteCount = 30;
@@ -59,10 +65,18 @@ const overLimitPaths = allPaths.slice(0, overLimitCount);
 const underLimitPaths = allPaths.slice(overLimitCount, overLimitCount + underLimitCount);
 const untouchedPaths = allPaths.slice(overLimitCount + underLimitCount);
 const contentOf = (path: string) => `# ${path}\n\nOffline deletion limit fixture.\n`;
+// After the first question is dismissed, eight notes are put back while Obsidian is stopped. Nine stay missing,
+// which is no more than the limit.
+const stillMissingPaths = overLimitPaths.slice(0, 9);
+const putBackPaths = overLimitPaths.slice(9);
 // Notes which come back on disk while the question is open, as a cloud client or a backup copy would write them.
 const returnedBeforeRestore = overLimitPaths.slice(0, 3);
 const returnedBeforeDelete = overLimitPaths.slice(3, 6);
 const returnedContentOf = (path: string) => `# ${path}\n\nThis note came back while the question was open.\n`;
+// A note edited after the last scan is newer than its last-seen record. When it is missing, the scan restores it
+// without counting it as an offline deletion, so the question does not list it.
+const editedPath = untouchedPaths[untouchedPaths.length - 1];
+const editedContent = `# ${editedPath}\n\nEdited inside Obsidian after the last scan.\n`;
 
 type NoteState = {
     path: string;
@@ -70,6 +84,7 @@ type NoteState = {
     content: string | null;
     hasMetadata: boolean;
     metadataDeleted: boolean;
+    metadataSize: number | null;
     lastSeen: boolean;
 };
 
@@ -85,7 +100,8 @@ function stateProbe(paths: readonly string[]): string {
         "const meta=await core.localDatabase.getDBEntryMeta(path,{conflicts:true},true);",
         "const file=app.vault.getAbstractFileByPath(path);",
         "states.push({path,exists:!!file,content:file?await app.vault.read(file):null,hasMetadata:!!meta,",
-        "metadataDeleted:!!(meta&&meta.deleted),lastSeen:keys.includes(path.toLowerCase())});",
+        "metadataDeleted:!!(meta&&meta.deleted),metadataSize:meta?meta.size:null,",
+        "lastSeen:keys.includes(path.toLowerCase())});",
         "}",
         "return JSON.stringify(states);",
         "})()",
@@ -126,23 +142,40 @@ async function writeToDisk(vaultPath: string, paths: readonly string[]): Promise
     for (const path of paths) await writeFile(join(vaultPath, path), returnedContentOf(path), "utf8");
 }
 
-/** Wait for the confirmation, check its content, capture it, and return the visible text. */
-async function captureConfirmation(session: ObsidianLiveSyncSession, filename: string): Promise<string> {
+/**
+ * Wait for the confirmation, check its content, capture it, and return the visible text.
+ * @param missing - The paths which the question is expected to count, in the order in which it lists them.
+ * @remarks Above the limit the question names the limit. At or under it, the question can only be open because
+ * an earlier answer left these notes for later, and it has to say so instead.
+ */
+async function captureConfirmation(
+    session: ObsidianLiveSyncSession,
+    filename: string,
+    missing: readonly string[] = overLimitPaths
+): Promise<string> {
     let text = "";
     const screenshot = await captureObsidianDialogue(session.remoteDebuggingPort, filename, async (page) => {
         const dialogue = await waitForVisibleObsidianDialogue(page, labels.title, 90_000);
         text = await dialogue.innerText();
     });
     console.log(`Confirmation captured: ${screenshot}`);
-    const listed = overLimitPaths.filter((path) => text.includes(path));
-    assertEqual(listed.length, listedCount, "The confirmation did not list exactly the first ten paths.");
-    assertEqual(text.includes(String(overLimitCount)), true, "The confirmation did not state the number of files.");
-    assertEqual(text.includes(String(expectedLimit)), true, "The confirmation did not state the limit.");
-    assertEqual(
-        text.includes(String(overLimitCount - listedCount)),
-        true,
-        "The confirmation did not state how many paths were left out."
-    );
+    const expectedListed = missing.slice(0, listedCount);
+    const listed = allPaths.filter((path) => text.includes(path));
+    assertEqual(listed.join(), expectedListed.join(), "The confirmation did not list the expected paths.");
+    assertEqual(text.includes(String(missing.length)), true, "The confirmation did not state the number of files.");
+    if (missing.length > expectedLimit) {
+        assertEqual(text.includes(labels.overLimit), true, "The confirmation did not say that the limit was passed.");
+        assertEqual(text.includes(String(expectedLimit)), true, "The confirmation did not state the limit.");
+        assertEqual(
+            text.includes(String(missing.length - listedCount)),
+            true,
+            "The confirmation did not state how many paths were left out."
+        );
+        assertEqual(text.includes(labels.askingAgain), false, "The confirmation claimed an earlier answer.");
+    } else {
+        assertEqual(text.includes(labels.askingAgain), true, "The confirmation did not say why it asks again.");
+        assertEqual(text.includes(labels.overLimit), false, "The confirmation named a limit which was not passed.");
+    }
     for (const label of [labels.delete, labels.restore, labels.later]) {
         assertEqual(text.includes(label), true, `The confirmation did not offer '${label}'.`);
     }
@@ -275,9 +308,31 @@ async function main(): Promise<void> {
         console.log("Dismissing the confirmation kept the Metadata and the last-seen records.");
         await stop();
 
-        // 2. The next scan asks again; restoring writes the notes back.
+        // 2. Eight notes are put back while Obsidian is stopped. Nine are still missing, which is under the limit,
+        // but the dismissed question left them for later: the scan asks again instead of recording the deletions.
+        for (const path of putBackPaths) await writeFile(join(vault.path, path), contentOf(path), "utf8");
         await restart();
-        await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-again.png`);
+        await captureConfirmation(
+            session!,
+            `offline-deletion-limit-${language || "en"}-asking-again.png`,
+            stillMissingPaths
+        );
+        await answerConfirmation(session!, labels.later);
+        await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
+        await waitForStates(
+            cliBinary,
+            session!.cliEnv,
+            stillMissingPaths,
+            "After choosing later",
+            (s) => !s.exists && s.hasMetadata && !s.metadataDeleted && s.lastSeen
+        );
+        await waitForStates(cliBinary, session!.cliEnv, putBackPaths, "Notes put back", (s) => s.exists);
+        console.log("Nine missing notes under the limit were asked about again, and kept.");
+        await stop();
+
+        // 3. An explicit 'later' is remembered as well; restoring writes the notes back.
+        await restart();
+        await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-again.png`, stillMissingPaths);
         await answerConfirmation(session!, labels.restore);
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
         const restored = await waitForStates(
@@ -290,16 +345,58 @@ async function main(): Promise<void> {
         for (const state of restored) {
             assertEqual(state.content, contentOf(state.path), `Restored content differs: ${state.path}.`);
         }
-        console.log("Restoring wrote the seventeen notes back with their content.");
+        console.log("Restoring wrote the nine notes back with their content.");
+
+        // Edit one more note, late enough for the database entry to be newer than its last-seen record.
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        await evalObsidianJson(
+            cliBinary,
+            [
+                "(async()=>{",
+                "const file=app.vault.getAbstractFileByPath(" + JSON.stringify(editedPath) + ");",
+                "await app.vault.modify(file," + JSON.stringify(editedContent) + ");",
+                "return JSON.stringify(true);",
+                "})()",
+            ].join(""),
+            session!.cliEnv
+        );
+        await waitForStates(
+            cliBinary,
+            session!.cliEnv,
+            [editedPath],
+            "Edit stored",
+            (s) => s.metadataSize === Buffer.byteLength(editedContent)
+        );
         await stop();
 
-        // 3. Removed again: three notes come back while the question is open, and restoring leaves them alone.
-        await removeFromDisk(vault.path, overLimitPaths);
+        // 4. Removed again: notes come back while the question is open, and restoring leaves them alone. The edited
+        // note is missing too, but it is restored rather than counted, so the question still lists seventeen.
+        await removeFromDisk(vault.path, [...overLimitPaths, editedPath]);
         await restart();
         await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-returned.png`);
-        await writeToDisk(vault.path, returnedBeforeRestore);
+        await writeToDisk(vault.path, [...returnedBeforeRestore, editedPath]);
+        // Obsidian notices files written from outside a moment later, as it would before a person answers.
+        await waitForStates(
+            cliBinary,
+            session!.cliEnv,
+            [...returnedBeforeRestore, editedPath],
+            "Returned notes noticed",
+            (s) => s.exists
+        );
         await answerConfirmation(session!, labels.restore);
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
+        const [returnedUncounted] = await waitForStates(
+            cliBinary,
+            session!.cliEnv,
+            [editedPath],
+            "Returned note which was not counted",
+            (s) => s.exists && !s.metadataDeleted
+        );
+        assertEqual(
+            returnedUncounted.content,
+            returnedContentOf(editedPath),
+            "A returned note which the question did not count was overwritten."
+        );
         const restoredAgain = await waitForStates(
             cliBinary,
             session!.cliEnv,
@@ -322,11 +419,18 @@ async function main(): Promise<void> {
         await waitForStates(cliBinary, session!.cliEnv, allPaths, "Refreshed records", (s) => s.exists && s.lastSeen);
         await stop();
 
-        // 4. Removed again: three notes come back while the question is open, and confirming keeps them.
+        // 5. Removed again: three notes come back while the question is open, and confirming keeps them.
         await removeFromDisk(vault.path, overLimitPaths);
         await restart();
         await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-confirm.png`);
         await writeToDisk(vault.path, returnedBeforeDelete);
+        await waitForStates(
+            cliBinary,
+            session!.cliEnv,
+            returnedBeforeDelete,
+            "Returned notes noticed",
+            (s) => s.exists
+        );
         await answerConfirmation(session!, labels.delete);
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
         await waitForStates(
@@ -349,7 +453,7 @@ async function main(): Promise<void> {
         console.log("Confirming recorded fourteen deletions and kept the three notes which came back.");
         await stop();
 
-        // 5. Under the limit: five deletions are recorded without asking.
+        // 6. Under the limit: five deletions are recorded without asking.
         await removeFromDisk(vault.path, underLimitPaths);
         await restart();
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
