@@ -5,10 +5,11 @@
  * The Vault holds thirty notes, so the limit is ten. Seventeen notes are removed
  * from disk while Obsidian is stopped. The following launches check, in order:
  *
- * 1. the dialogue opens, and dismissing it keeps the Metadata and last-seen records;
+ * 1. the dialogue opens, and pressing Enter at once, which activates the button that holds the keyboard focus,
+ *    decides later: the Metadata and the last-seen records are kept;
  * 2. eight notes are put back, so nine remain missing, which is under the limit: the dialogue still opens,
  *    because the earlier answer left those notes for later, and it says so;
- * 3. the dialogue opens once more after an explicit 'later', and restoring writes the notes back;
+ * 3. the dialogue opens once more after it was dismissed, and restoring writes the notes back;
  * 4. notes come back while the dialogue is open, and restoring leaves them as they came back;
  * 5. notes come back while the dialogue is open, and confirming records only the other deletions;
  * 6. five removed notes stay under the limit and are recorded without a dialogue.
@@ -182,11 +183,21 @@ async function captureConfirmation(
     return text;
 }
 
-async function answerConfirmation(session: ObsidianLiveSyncSession, answer: string | "dismiss"): Promise<void> {
+/**
+ * Answer the open confirmation.
+ * @param answer - A button label to click, "dismiss" for Escape, or "enter" for the Enter key, which activates
+ * whichever button holds the keyboard focus when the dialogue opens.
+ */
+async function answerConfirmation(
+    session: ObsidianLiveSyncSession,
+    answer: string | "dismiss" | "enter"
+): Promise<void> {
     await withObsidianPage(session.remoteDebuggingPort, async (page) => {
         const dialogue = await waitForVisibleObsidianDialogue(page, labels.title, 30_000);
         if (answer === "dismiss") {
             await page.keyboard.press("Escape");
+        } else if (answer === "enter") {
+            await page.keyboard.press("Enter");
         } else {
             await dialogue.getByRole("button", { name: answer, exact: true }).click({ timeout: 10_000 });
         }
@@ -278,7 +289,7 @@ async function main(): Promise<void> {
         await waitForStates(cliBinary, session!.cliEnv, allPaths, "Last-seen records", (s) => s.lastSeen);
         await stop();
 
-        // 1. Over the limit: the dialogue opens, and dismissing it keeps everything.
+        // 1. Over the limit: the dialogue opens, and a key press at once keeps everything.
         await removeFromDisk(vault.path, overLimitPaths);
         await restart();
         await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}.png`);
@@ -289,13 +300,15 @@ async function main(): Promise<void> {
             session!.cliEnv
         );
         assertEqual(waiting.appReady, false, "The plug-in became ready while the question was open.");
-        await answerConfirmation(session!, "dismiss");
+        // Enter activates the button which holds the keyboard focus when the dialogue opens. A stray key press
+        // must not record the deletions, so that button has to be the one which decides later.
+        await answerConfirmation(session!, "enter");
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
         await waitForStates(
             cliBinary,
             session!.cliEnv,
             overLimitPaths,
-            "After dismissing",
+            "After pressing Enter",
             (s) => !s.exists && s.hasMetadata && !s.metadataDeleted && s.lastSeen
         );
         await waitForStates(
@@ -305,7 +318,7 @@ async function main(): Promise<void> {
             "Other notes",
             (s) => s.exists
         );
-        console.log("Dismissing the confirmation kept the Metadata and the last-seen records.");
+        console.log("Pressing Enter as the confirmation opened kept the Metadata and the last-seen records.");
         await stop();
 
         // 2. Eight notes are put back while Obsidian is stopped. Nine are still missing, which is under the limit,
@@ -317,20 +330,20 @@ async function main(): Promise<void> {
             `offline-deletion-limit-${language || "en"}-asking-again.png`,
             stillMissingPaths
         );
-        await answerConfirmation(session!, labels.later);
+        await answerConfirmation(session!, "dismiss");
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
         await waitForStates(
             cliBinary,
             session!.cliEnv,
             stillMissingPaths,
-            "After choosing later",
+            "After dismissing",
             (s) => !s.exists && s.hasMetadata && !s.metadataDeleted && s.lastSeen
         );
         await waitForStates(cliBinary, session!.cliEnv, putBackPaths, "Notes put back", (s) => s.exists);
         console.log("Nine missing notes under the limit were asked about again, and kept.");
         await stop();
 
-        // 3. An explicit 'later' is remembered as well; restoring writes the notes back.
+        // 3. A dismissed dialogue is remembered as well; restoring writes the notes back.
         await restart();
         await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-again.png`, stillMissingPaths);
         await answerConfirmation(session!, labels.restore);
