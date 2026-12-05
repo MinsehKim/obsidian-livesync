@@ -242,6 +242,7 @@ describe("app service module composition", () => {
             replication: services.replication,
             storageAccess: modules.storageAccess,
             fileReflectionProvenance: expect.any(Object),
+            keyValueDB: services.keyValueDB,
         });
         expect(rebuilderDependencies).toEqual({
             path: services.path,
@@ -356,6 +357,7 @@ describe("app service module composition", () => {
             replication: services.replication,
             storageAccess: modules.storageAccess,
             fileReflectionProvenance: expect.any(Object),
+            keyValueDB: services.keyValueDB,
         });
         expect(composition.dependencies.ServiceRebuilder).toEqual({
             path: services.path,
