@@ -27,6 +27,7 @@ import {
     createE2eObsidianDeviceLocalState,
     waitForLiveSyncCoreReady,
 } from "../runner/liveSyncWorkflow.ts";
+import { LIVESYNC_PLUGIN_EXPRESSION, LIVESYNC_PLUGIN_ID } from "../runner/pluginId.ts";
 import { startObsidianLiveSyncSession, type ObsidianLiveSyncSession } from "../runner/session.ts";
 import { captureObsidianDialogue, waitForVisibleObsidianDialogue, withObsidianPage } from "../runner/ui.ts";
 import { createTemporaryVault } from "../runner/vault.ts";
@@ -92,7 +93,7 @@ type NoteState = {
 function stateProbe(paths: readonly string[]): string {
     return [
         "(async()=>{",
-        "const core=app.plugins.plugins['obsidian-livesync'].core;",
+        `const core=${LIVESYNC_PLUGIN_EXPRESSION}.core;`,
         "const paths=" + JSON.stringify(paths) + ";",
         "const status=await core.kvDB.get('fileStatusMap')??{};",
         "const keys=Object.keys(status).map(key=>key.toLowerCase());",
@@ -267,6 +268,27 @@ async function main(): Promise<void> {
         });
         await waitForLiveSyncCoreReady(cliBinary, session.cliEnv);
 
+        // The settings tab carries the ID of the installed plug-in, which a fork can change. Open it the way the
+        // plug-in does, and check which tab is shown.
+        const settingsTab = await evalObsidianJson<{ registered: boolean; opened: boolean }>(
+            cliBinary,
+            [
+                "(async()=>{",
+                `const id=${JSON.stringify(LIVESYNC_PLUGIN_ID)};`,
+                `const module=${LIVESYNC_PLUGIN_EXPRESSION}.core.modules.find((m)=>typeof m.openSetting==="function");`,
+                "const registered=app.setting.pluginTabs.some((tab)=>tab.id===id);",
+                "module.openSetting();",
+                "const opened=app.setting.activeTab?.id===id;",
+                "app.setting.close();",
+                "return JSON.stringify({registered,opened});",
+                "})()",
+            ].join(""),
+            session.cliEnv
+        );
+        assertEqual(settingsTab.registered, true, `No settings tab is registered under ${LIVESYNC_PLUGIN_ID}.`);
+        assertEqual(settingsTab.opened, true, `The plug-in did not open its own settings tab (${LIVESYNC_PLUGIN_ID}).`);
+        console.log(`The settings tab opens under ${LIVESYNC_PLUGIN_ID}.`);
+
         // Create the notes through Obsidian, so ordinary file handling stores them.
         await evalObsidianJson(
             cliBinary,
@@ -296,7 +318,7 @@ async function main(): Promise<void> {
         // Start-up waits for the answer, so nothing is replicated while the question is open.
         const waiting = await evalObsidianJson<{ appReady: boolean }>(
             cliBinary,
-            "(async()=>JSON.stringify({appReady:app.plugins.plugins['obsidian-livesync'].core.services.appLifecycle.isReady()}))()",
+            `(async()=>JSON.stringify({appReady:${LIVESYNC_PLUGIN_EXPRESSION}.core.services.appLifecycle.isReady()}))()`,
             session!.cliEnv
         );
         assertEqual(waiting.appReady, false, "The plug-in became ready while the question was open.");
@@ -336,7 +358,7 @@ async function main(): Promise<void> {
             cliBinary,
             [
                 "(async()=>{",
-                "const services=app.plugins.plugins['obsidian-livesync'].core.services;",
+                `const services=${LIVESYNC_PLUGIN_EXPRESSION}.core.services;`,
                 "window.__e2eQueuedScan=services.vault.scanVault(true);",
                 "return JSON.stringify(true);",
                 "})()",

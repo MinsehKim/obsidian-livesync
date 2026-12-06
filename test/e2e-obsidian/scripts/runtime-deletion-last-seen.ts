@@ -23,6 +23,7 @@ import {
     createE2eObsidianDeviceLocalState,
     waitForLiveSyncCoreReady,
 } from "../runner/liveSyncWorkflow.ts";
+import { LIVESYNC_PLUGIN_EXPRESSION } from "../runner/pluginId.ts";
 import { startObsidianLiveSyncSession, type ObsidianLiveSyncSession } from "../runner/session.ts";
 import { createTemporaryVault } from "../runner/vault.ts";
 
@@ -50,7 +51,7 @@ type NoteState = {
 
 const probe = [
     "(async()=>{",
-    "const core=app.plugins.plugins['obsidian-livesync'].core;",
+    `const core=${LIVESYNC_PLUGIN_EXPRESSION}.core;`,
     "const path=" + JSON.stringify(notePath) + ";",
     "const status=await core.kvDB.get('fileStatusMap')??{};",
     "const meta=await core.localDatabase.getDBEntryMeta(path,{conflicts:true},true);",
@@ -160,7 +161,7 @@ async function main(): Promise<void> {
             cliBinary,
             [
                 "(async()=>{",
-                "const core=app.plugins.plugins['obsidian-livesync'].core;",
+                `const core=${LIVESYNC_PLUGIN_EXPRESSION}.core;`,
                 "const path=" + JSON.stringify(notePath) + ";",
                 "const meta=await core.localDatabase.getDBEntryMeta(path,{conflicts:true},true);",
                 "const raw=await core.localDatabase.getRaw(meta._id);",
@@ -194,7 +195,7 @@ async function main(): Promise<void> {
             cliBinary,
             [
                 "(async()=>{",
-                "const core=app.plugins.plugins['obsidian-livesync'].core;",
+                `const core=${LIVESYNC_PLUGIN_EXPRESSION}.core;`,
                 "const earlier=" + JSON.stringify(before.raw) + ";",
                 "const current=await core.localDatabase.getRaw(" + JSON.stringify(before.id) + ");",
                 "const result=await core.localDatabase.putRaw({...earlier,_rev:current._rev});",
