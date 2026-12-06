@@ -3,6 +3,8 @@ import type { ReplicationSchedulingViews } from "./serviceFeatures/replicationSc
 import { useP2PSettingsPreparation } from "@/serviceFeatures/useP2PSettingsPreparation";
 import { LOG_LEVEL_URGENT } from "octagonal-wheels/common/logger";
 import { getLanguage, Notice, Plugin, type App, type PluginManifest } from "./deps";
+import { isOfficialPluginEnabledBeside, type PluginManagerView } from "@/common/forkGuard";
+import { $msg } from "@/common/translation";
 import { setGetLanguage } from "@vrtmrz/livesync-commonlib/compat/common/coreEnvFunctions";
 setGetLanguage(getLanguage);
 import { LiveSyncCommands } from "./features/LiveSyncCommands.ts";
@@ -250,7 +252,34 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
         );
     }
 
+    /** Whether this copy has started, so that unloading has something to stop. */
+    #started = false;
+
+    /**
+     * Test whether the official release of Self-hosted LiveSync is enabled beside this copy.
+     * @remarks Only a copy which is installed under another ID can be enabled beside it. Both would then work on
+     * the same vault, local database, and remote at once.
+     */
+    #isOfficialPluginEnabled(): boolean {
+        const manager = (this.app as unknown as { plugins?: PluginManagerView }).plugins;
+        return isOfficialPluginEnabledBeside(this.manifest.id, manager);
+    }
+
+    /** Stop this copy when the official release has been enabled while it runs. */
+    #stopIfOfficialPluginEnabled() {
+        if (!this.#isOfficialPluginEnabled()) return;
+        new Notice($msg("forkGuard.msgOfficialPluginEnabledWhileRunning", { id: this.manifest.id }), 0);
+        const plugins = (this.app as unknown as { plugins?: { disablePlugin?(id: string): Promise<void> } }).plugins;
+        void plugins?.disablePlugin?.(this.manifest.id);
+    }
+
     private async _startUp() {
+        if (this.#isOfficialPluginEnabled()) {
+            new Notice($msg("forkGuard.msgOfficialPluginEnabled", { id: this.manifest.id }), 0);
+            return;
+        }
+        this.#started = true;
+        this.registerInterval(window.setInterval(() => this.#stopIfOfficialPluginEnabled(), 2000));
         if (!(await this.core.services.control.onLoad())) return;
         const onReady = this.core.services.control.onReady.bind(this.core.services.control);
         this.app.workspace.onLayoutReady(onReady);
@@ -259,6 +288,7 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
         void this._startUp();
     }
     override onunload(): void {
+        if (!this.#started) return;
         void withOwnedResource(this.core.getModule(ModuleLog).logResource, () =>
             this.core.services.control.onUnload().catch((error) => {
                 this.core.services.API.addLog(

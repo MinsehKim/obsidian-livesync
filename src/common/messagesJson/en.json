@@ -327,6 +327,8 @@
     "Folder Prefix": "Folder Prefix",
     "For HS256/HS512 algorithms, provide the shared secret key. For ES256/ES512 algorithms, provide the pkcs8 PEM-formatted private key.": "For HS256/HS512 algorithms, provide the shared secret key. For ES256/ES512 algorithms, provide the pkcs8 PEM-formatted private key.",
     "Forces the file to be synced when opened.": "Forces the file to be synced when opened.",
+    "forkGuard.msgOfficialPluginEnabled": "Self-hosted LiveSync is enabled as well. This copy (${id}) does not run while both are enabled, because both would work on the same vault and the same database at once. Disable one of them, then restart Obsidian.",
+    "forkGuard.msgOfficialPluginEnabledWhileRunning": "Self-hosted LiveSync has been enabled while this copy (${id}) was running. This copy stops now, so that only one of them works on the vault.",
     "Fresh Start Wipe": "Fresh Start Wipe",
     "Furthermore, if conflicts are already present in the server data, they will be synchronised to this device as they are, and you will need to resolve them locally.": "Furthermore, if conflicts are already present in the server data, they will be synchronised to this device as they are, and you will need to resolve them locally.",
     "Garbage Collection cancelled by user.": "Garbage Collection cancelled by user.",
