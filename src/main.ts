@@ -252,9 +252,6 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
         );
     }
 
-    /** Whether this copy has started, so that unloading has something to stop. */
-    #started = false;
-
     /**
      * Test whether the official release of Self-hosted LiveSync is enabled beside this copy.
      * @remarks Only a copy which is installed under another ID can be enabled beside it. Both would then work on
@@ -278,7 +275,6 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
             new Notice($msg("forkGuard.msgOfficialPluginEnabled", { id: this.manifest.id }), 0);
             return;
         }
-        this.#started = true;
         this.registerInterval(window.setInterval(() => this.#stopIfOfficialPluginEnabled(), 2000));
         if (!(await this.core.services.control.onLoad())) return;
         const onReady = this.core.services.control.onReady.bind(this.core.services.control);
@@ -288,7 +284,6 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
         void this._startUp();
     }
     override onunload(): void {
-        if (!this.#started) return;
         void withOwnedResource(this.core.getModule(ModuleLog).logResource, () =>
             this.core.services.control.onUnload().catch((error) => {
                 this.core.services.API.addLog(

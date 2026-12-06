@@ -188,6 +188,13 @@ async function main(): Promise<void> {
             session.cliEnv
         );
         await waitForLiveSyncCoreReady(cliBinary, session.cliEnv);
+        // Disabling the copy which had not started has to unload it without an error.
+        const restarted = await evalObsidianJson<CopyState>(cliBinary, stateProbe, session.cliEnv);
+        assertEqual(
+            restarted.notices.some((notice) => notice.includes("Failed to unload")),
+            false,
+            "Unloading the copy which had not started failed."
+        );
         console.log("The copy starts again once the official release is disabled.");
     } finally {
         if (session) await session.app.stop();
