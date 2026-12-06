@@ -1111,9 +1111,6 @@ Offline Changed files: ${processFiles.length}`;
     }
 
     /**
-     * Checks if the target file path matches the defined patterns.
-     */
-    /**
      * Checks whether a path lies in the folder of this plug-in while it is installed under another ID than the
      * official release.
      * @remarks The default ignore pattern keeps the folder of the official release out of Hidden File Sync. It does not
@@ -1129,11 +1126,14 @@ Offline Changed files: ${processFiles.length}`;
         return target === folder || target.startsWith(`${folder}/`);
     }
 
+    /**
+     * Checks if the target file path matches the defined patterns.
+     */
     isTargetFileInPatterns(path: string): boolean {
+        if (this.isInFolderOfRenamedCopy(path)) return false;
         const { ignoreFilter, targetFilter } = this.parseRegExpSettings();
 
         if (ignoreFilter && ignoreFilter.length > 0) {
-        if (this.isInFolderOfRenamedCopy(path)) return false;
             for (const pattern of ignoreFilter) {
                 if (pattern.test(path)) {
                     return false;
