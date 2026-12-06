@@ -1,4 +1,5 @@
 import { type ListedFiles } from "@/deps.ts";
+import { OFFICIAL_PLUGIN_ID } from "@/common/forkGuard";
 import {
     type LoadedEntry,
     type FilePathWithPrefix,
@@ -1112,10 +1113,27 @@ Offline Changed files: ${processFiles.length}`;
     /**
      * Checks if the target file path matches the defined patterns.
      */
+    /**
+     * Checks whether a path lies in the folder of this plug-in while it is installed under another ID than the
+     * official release.
+     * @remarks The default ignore pattern keeps the folder of the official release out of Hidden File Sync. It does not
+     * match the folder of a copy which is installed under another ID, and that folder holds the settings of this
+     * device, so such a copy keeps its own folder out whatever the patterns say.
+     */
+    private isInFolderOfRenamedCopy(path: string): boolean {
+        const manifest = this.services?.context?.plugin?.manifest;
+        if (!manifest?.dir || manifest.id === OFFICIAL_PLUGIN_ID) return false;
+        const insensitive = this.isStorageInsensitive();
+        const folder = insensitive ? manifest.dir.toLowerCase() : manifest.dir;
+        const target = insensitive ? path.toLowerCase() : path;
+        return target === folder || target.startsWith(`${folder}/`);
+    }
+
     isTargetFileInPatterns(path: string): boolean {
         const { ignoreFilter, targetFilter } = this.parseRegExpSettings();
 
         if (ignoreFilter && ignoreFilter.length > 0) {
+        if (this.isInFolderOfRenamedCopy(path)) return false;
             for (const pattern of ignoreFilter) {
                 if (pattern.test(path)) {
                     return false;
