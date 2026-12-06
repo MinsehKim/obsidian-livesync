@@ -3,8 +3,13 @@ import type { ReplicationSchedulingViews } from "./serviceFeatures/replicationSc
 import { useP2PSettingsPreparation } from "@/serviceFeatures/useP2PSettingsPreparation";
 import { LOG_LEVEL_URGENT } from "octagonal-wheels/common/logger";
 import { getLanguage, Notice, Plugin, type App, type PluginManifest } from "./deps";
-import { isOfficialPluginEnabledBeside, type PluginManagerView } from "@/common/forkGuard";
-import { $msg } from "@/common/translation";
+import {
+    isOfficialPluginEnabledBeside,
+    isOfficialPluginRunningBeside,
+    type PluginManagerView,
+} from "@/common/forkGuard";
+import { $msg, getResolvedLang } from "@/common/translation";
+import type { I18N_LANGS } from "@/common/rosetta";
 import { setGetLanguage } from "@vrtmrz/livesync-commonlib/compat/common/coreEnvFunctions";
 setGetLanguage(getLanguage);
 import { LiveSyncCommands } from "./features/LiveSyncCommands.ts";
@@ -64,8 +69,23 @@ import { useJoinedDevicesFeature } from "./serviceFeatures/useJoinedDevices";
 import { useDatabaseDiagnosticsFeature } from "./serviceFeatures/useDatabaseDiagnostics";
 import { useDatabaseConnectionRecovery } from "./serviceFeatures/databaseConnectionRecovery";
 export type LiveSyncCore = LiveSyncBaseCore<ObsidianServiceContext, LiveSyncCommands>;
+/**
+ * Get the language of Obsidian for a message shown before the settings are read.
+ * @returns The language, or `undefined` when Obsidian cannot tell it, for example before version 1.8.7.
+ */
+function languageOfObsidian(): I18N_LANGS | undefined {
+    try {
+        return getResolvedLang("");
+    } catch {
+        return undefined;
+    }
+}
+
 export default class ObsidianLiveSyncPlugin extends Plugin {
-    core: LiveSyncCore;
+    // Not created when this copy must not run beside the official release.
+    core!: LiveSyncCore;
+    /** Whether this copy did not start because the official release is due to run beside it. */
+    private blockedBesideOfficial = false;
     #readPendingContinuousStart?: ReplicationSchedulingViews["readPendingContinuousStart"];
 
     /** Network failure awaiting a CouchDB LiveSync start in this Vault, if any. */
@@ -176,6 +196,14 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
         // TODO: remove this.
         setNoticeClass(Notice);
 
+        // A copy which is installed under another ID does not run beside the official release. It creates nothing,
+        // because creating the core registers view types which the official release registers as well, and Obsidian
+        // refuses to load the second plug-in which registers them.
+        if (isOfficialPluginEnabledBeside(manifest.id, (app as unknown as { plugins?: PluginManagerView }).plugins)) {
+            this.blockedBesideOfficial = true;
+            return;
+        }
+
         const serviceHub = new ObsidianServiceHub(this);
         const pendingEventStore = serviceHub.pendingEventStore;
 
@@ -253,29 +281,26 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
     }
 
     /**
-     * Test whether the official release of Self-hosted LiveSync is enabled beside this copy.
-     * @remarks Only a copy which is installed under another ID can be enabled beside it. Both would then work on
-     * the same vault, local database, and remote at once.
+     * Stop this copy when the official release of Self-hosted LiveSync runs beside it.
+     * @remarks Only a copy which is installed under another ID can run beside it. Both would then work on the same
+     * vault, local database, and remote at once.
      */
-    #isOfficialPluginEnabled(): boolean {
-        const manager = (this.app as unknown as { plugins?: PluginManagerView }).plugins;
-        return isOfficialPluginEnabledBeside(this.manifest.id, manager);
-    }
-
-    /** Stop this copy when the official release has been enabled while it runs. */
-    #stopIfOfficialPluginEnabled() {
-        if (!this.#isOfficialPluginEnabled()) return;
+    #stopIfOfficialPluginRunning() {
+        const manager = (
+            this.app as unknown as { plugins?: PluginManagerView & { disablePlugin?(id: string): Promise<void> } }
+        ).plugins;
+        if (!isOfficialPluginRunningBeside(this.manifest.id, manager)) return;
         new Notice($msg("forkGuard.msgOfficialPluginEnabledWhileRunning", { id: this.manifest.id }), 0);
-        const plugins = (this.app as unknown as { plugins?: { disablePlugin?(id: string): Promise<void> } }).plugins;
-        void plugins?.disablePlugin?.(this.manifest.id);
+        void manager?.disablePlugin?.(this.manifest.id);
     }
 
     private async _startUp() {
-        if (this.#isOfficialPluginEnabled()) {
-            new Notice($msg("forkGuard.msgOfficialPluginEnabled", { id: this.manifest.id }), 0);
+        if (this.blockedBesideOfficial) {
+            // The settings are not read, so the notice follows the language of Obsidian.
+            new Notice($msg("forkGuard.msgOfficialPluginEnabled", { id: this.manifest.id }, languageOfObsidian()), 0);
             return;
         }
-        this.registerInterval(window.setInterval(() => this.#stopIfOfficialPluginEnabled(), 2000));
+        this.registerInterval(window.setInterval(() => this.#stopIfOfficialPluginRunning(), 2000));
         if (!(await this.core.services.control.onLoad())) return;
         const onReady = this.core.services.control.onReady.bind(this.core.services.control);
         this.app.workspace.onLayoutReady(onReady);
@@ -284,6 +309,8 @@ export default class ObsidianLiveSyncPlugin extends Plugin {
         void this._startUp();
     }
     override onunload(): void {
+        // A copy which did not start beside the official release created nothing to stop.
+        if (this.blockedBesideOfficial) return;
         void withOwnedResource(this.core.getModule(ModuleLog).logResource, () =>
             this.core.services.control.onUnload().catch((error) => {
                 this.core.services.API.addLog(

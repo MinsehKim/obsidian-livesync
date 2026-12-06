@@ -3047,8 +3047,8 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         ko: "정식 Self-hosted LiveSync도 켜져 있습니다. 둘이 같은 보관함과 같은 데이터베이스를 동시에 다루게 되므로, 둘 다 켜져 있는 동안 이 사본(${id})은 동작하지 않습니다. 둘 중 하나를 끈 뒤 Obsidian을 다시 시작하세요.",
     },
     "forkGuard.msgOfficialPluginEnabledWhileRunning": {
-        def: "Self-hosted LiveSync has been enabled while this copy (${id}) was running. This copy stops now, so that only one of them works on the vault.",
-        ko: "이 사본(${id})이 도는 동안 정식 Self-hosted LiveSync가 켜졌습니다. 보관함을 하나만 다루도록 이 사본은 지금 멈춥니다.",
+        def: "Self-hosted LiveSync has started while this copy (${id}) was running. This copy stops now, so that only one of them works on the vault.",
+        ko: "이 사본(${id})이 도는 동안 정식 Self-hosted LiveSync가 시작됐습니다. 보관함을 하나만 다루도록 이 사본은 지금 멈춥니다.",
     },
     "Fresh Start Wipe": {
         def: "Fresh Start Wipe",

@@ -1842,7 +1842,7 @@ You should perform this operation only in exceptional circumstances, such as whe
 "The remote database is locked for synchronisation to prevent vault corruption because this device is not marked as 'resolved'. Please back up your vault, reset the local database, and select 'Mark this device as resolved'. This warning will persist until replication confirms the device is resolved.": "이 기기가 '해결됨'으로 표시되어 있지 않아, 보관함 손상을 막기 위해 원격 데이터베이스가 동기화 잠금 상태입니다. 보관함을 백업하고 로컬 데이터베이스를 재설정한 뒤 '이 기기를 해결됨으로 표시'를 선택해 주세요. 이 경고는 복제를 통해 기기가 해결되었음이 확인될 때까지 계속 표시됩니다."
 forkGuard:
   msgOfficialPluginEnabled: 정식 Self-hosted LiveSync도 켜져 있습니다. 둘이 같은 보관함과 같은 데이터베이스를 동시에 다루게 되므로, 둘 다 켜져 있는 동안 이 사본(${id})은 동작하지 않습니다. 둘 중 하나를 끈 뒤 Obsidian을 다시 시작하세요.
-  msgOfficialPluginEnabledWhileRunning: 이 사본(${id})이 도는 동안 정식 Self-hosted LiveSync가 켜졌습니다. 보관함을 하나만 다루도록 이 사본은 지금 멈춥니다.
+  msgOfficialPluginEnabledWhileRunning: 이 사본(${id})이 도는 동안 정식 Self-hosted LiveSync가 시작됐습니다. 보관함을 하나만 다루도록 이 사본은 지금 멈춥니다.
 offlineScanner:
   msgConfirmDeferredOfflineDeletions: |-
     로컬 데이터베이스에는 있지만 저장소에는 없는 파일이 ${count}개 있습니다. 앞서 물었던 파일 가운데 아직 정해지지 않은 것이 남아 있어 다시 묻습니다.

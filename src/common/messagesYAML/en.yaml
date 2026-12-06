@@ -2648,7 +2648,7 @@ Enable advanced mode: Enable advanced mode
 Enable power user mode: Enable power user mode
 forkGuard:
     msgOfficialPluginEnabled: Self-hosted LiveSync is enabled as well. This copy (${id}) does not run while both are enabled, because both would work on the same vault and the same database at once. Disable one of them, then restart Obsidian.
-    msgOfficialPluginEnabledWhileRunning: Self-hosted LiveSync has been enabled while this copy (${id}) was running. This copy stops now, so that only one of them works on the vault.
+    msgOfficialPluginEnabledWhileRunning: Self-hosted LiveSync has started while this copy (${id}) was running. This copy stops now, so that only one of them works on the vault.
 offlineScanner:
     msgConfirmDeferredOfflineDeletions: |-
         ${count} files are in the local database but missing from storage. LiveSync is asking again because an earlier question about files which are still missing has not been settled.

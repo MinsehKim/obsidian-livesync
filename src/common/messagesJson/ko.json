@@ -286,7 +286,7 @@
     "For HS256/HS512 algorithms, provide the shared secret key. For ES256/ES512 algorithms, provide the pkcs8 PEM-formatted private key.": "HS256/HS512 알고리즘에는 공유 시크릿 키를, ES256/ES512 알고리즘에는 pkcs8 PEM 형식의 개인 키를 입력하세요.",
     "Forces the file to be synced when opened.": "파일을 열 때 강제로 동기화합니다.",
     "forkGuard.msgOfficialPluginEnabled": "정식 Self-hosted LiveSync도 켜져 있습니다. 둘이 같은 보관함과 같은 데이터베이스를 동시에 다루게 되므로, 둘 다 켜져 있는 동안 이 사본(${id})은 동작하지 않습니다. 둘 중 하나를 끈 뒤 Obsidian을 다시 시작하세요.",
-    "forkGuard.msgOfficialPluginEnabledWhileRunning": "이 사본(${id})이 도는 동안 정식 Self-hosted LiveSync가 켜졌습니다. 보관함을 하나만 다루도록 이 사본은 지금 멈춥니다.",
+    "forkGuard.msgOfficialPluginEnabledWhileRunning": "이 사본(${id})이 도는 동안 정식 Self-hosted LiveSync가 시작됐습니다. 보관함을 하나만 다루도록 이 사본은 지금 멈춥니다.",
     "Fresh Start Wipe": "초기화 후 새로 시작",
     "Furthermore, if conflicts are already present in the server data, they will be synchronised to this device as they are, and you will need to resolve them locally.": "또한 서버 데이터에 이미 충돌이 존재한다면 그 상태 그대로 이 기기에 동기화되므로, 로컬에서 직접 해결해야 합니다.",
     "Garbage Collection cancelled by user.": "사용자가 가비지 컬렉션을 취소했습니다.",
