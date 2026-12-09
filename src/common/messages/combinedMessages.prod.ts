@@ -5153,6 +5153,14 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         "zh-tw":
             "LiveSync 已更新。為避免破壞性更新造成問題，已暫時停用所有自動同步。請確保所有裝置都已更新到最新版本後再啟用。",
     },
+    "moduleLiveSyncMain.msgMoreOfflineDeletions": {
+        def: "…and ${count} more",
+        ko: "…외 ${count}개",
+    },
+    "moduleLiveSyncMain.msgOfflineDeletionsStopped": {
+        def: "${count} files are in the local database but missing from this vault. That is more than the ${limit} deletions which Self-hosted LiveSync records by itself, so it has stopped before starting synchronisation. Recording them as deleted would delete them on every device.\n\n${paths}\n\nThe full list is in the log. If the vault folder is incomplete, for example because a restore or a cloud folder has not finished, keep LiveSync stopped, wait until the files are back, and restart Obsidian. If you deleted, moved, or renamed these files on purpose, you can record the deletions this once.",
+        ko: "로컬 데이터베이스에는 있는데 이 보관함에 없는 파일이 ${count}개입니다. Self-hosted LiveSync가 스스로 기록하는 삭제 한도(${limit}개)보다 많아서, 동기화를 시작하기 전에 멈췄습니다. 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다.\n\n${paths}\n\n전체 목록은 로그에 있습니다. 백업 복원이나 클라우드 폴더 동기화가 덜 끝나서 보관함 폴더가 온전하지 않은 것이라면, LiveSync를 멈춘 채로 두고 파일이 돌아온 뒤 Obsidian을 다시 시작하세요. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 이번 한 번만 삭제로 기록할 수 있습니다.",
+    },
     "moduleLiveSyncMain.msgScramEnabled": {
         def: "Self-hosted LiveSync has been configured to ignore some events. Is this correct?\n\n| Type | Status | Note |\n|:---:|:---:|---|\n| Storage Events | ${fileWatchingStatus} | Every modification will be ignored |\n| Database Events | ${parseReplicationStatus} | Every synchronised change will be postponed |\n\nDo you want to resume them and restart Obsidian?\n\n> [!DETAILS]-\n> These flags are set by the plug-in while rebuilding, or fetching. If the process ends abnormally, it may be kept unintended.\n> If you are not sure, you can try to rerun these processes. Make sure to back your vault up.\n",
         es: "Self-hosted LiveSync se ha configurado para ignorar algunos eventos. ¿Es esto correcto?\n\n| Tipo | Estado | Nota |\n|:---:|:---:|---|\n| Eventos de almacenamiento | ${fileWatchingStatus} | Se ignorará cada modificación |\n| Eventos de base de datos | ${parseReplicationStatus} | Cada cambio sincronizado se pospondrá |\n\n¿Quieres reanudarlos y reiniciar Obsidian?\n\n> [!DETAILS]-\n> Estas banderas son establecidas por el complemento mientras se reconstruye o se obtiene. Si el proceso termina de forma anormal, puede mantenerse sin querer.\n> Si no estás seguro puedes intentar volver a ejecutar estos procesos. Asegúrate de hacer una copia de seguridad de tu bóveda.\n",
@@ -5176,6 +5184,14 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         zh: "保持 LiveSync 禁用",
         "zh-tw": "保持 LiveSync 停用",
     },
+    "moduleLiveSyncMain.optionKeepLiveSyncStopped": {
+        def: "Keep LiveSync stopped",
+        ko: "LiveSync를 멈춘 채로 두기",
+    },
+    "moduleLiveSyncMain.optionRecordDeletionsOnce": {
+        def: "Record the deletions this once",
+        ko: "이번만 삭제로 기록",
+    },
     "moduleLiveSyncMain.optionResumeAndRestart": {
         def: "Resume and restart Obsidian",
         es: "Reanudar y reiniciar Obsidian",
@@ -5186,6 +5202,10 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         ru: "Продолжить и перезапустить Obsidian",
         zh: "恢复并重启 Obsidian",
         "zh-tw": "恢復並重新啟動 Obsidian",
+    },
+    "moduleLiveSyncMain.titleOfflineDeletionsStopped": {
+        def: "Many files are missing from this vault",
+        ko: "이 보관함에서 없어진 파일이 많습니다",
     },
     "moduleLiveSyncMain.titleScramEnabled": {
         def: "Scram Enabled",
@@ -7841,33 +7861,13 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         zh: "关闭",
         "zh-tw": "關閉",
     },
-    "offlineScanner.msgConfirmDeferredOfflineDeletions": {
-        def: "${count} files are in the local database but missing from storage. LiveSync is asking again because an earlier question about files which are still missing has not been settled.\n\nIf the vault folder is only partly available, for example just after restoring a backup, recording these deletions will delete the files on every device.\n\n${paths}\n\nIf you moved or renamed these files while LiveSync was not running, choose 'Delete on other devices too'. The files stay at their new paths.",
-        ko: "로컬 데이터베이스에는 있지만 저장소에는 없는 파일이 ${count}개 있습니다. 앞서 물었던 파일 가운데 아직 정해지지 않은 것이 남아 있어 다시 묻습니다.\n\n백업을 되돌린 직후처럼 보관함 폴더가 일부만 보이는 상태라면, 이 삭제를 기록할 때 모든 기기에서 파일이 지워집니다.\n\n${paths}\n\nLiveSync가 꺼져 있는 동안 이 파일들을 옮기거나 이름을 바꿨다면 '다른 기기에서도 지우기'를 고르세요. 새 위치의 파일은 그대로 남습니다.",
-    },
-    "offlineScanner.msgConfirmOfflineDeletions": {
-        def: "${count} files are in the local database but missing from storage. They appear to have been deleted while LiveSync was not running. This is more than the ${limit} deletions which are recorded without confirmation.\n\nIf the vault folder is only partly available, for example just after restoring a backup, recording these deletions will delete the files on every device.\n\n${paths}\n\nIf you moved or renamed these files while LiveSync was not running, choose 'Delete on other devices too'. The files stay at their new paths.",
-        ko: "로컬 데이터베이스에는 있지만 저장소에는 없는 파일이 ${count}개 있습니다. LiveSync가 꺼져 있는 동안 지워진 것으로 보입니다. 확인 없이 기록하는 삭제 한도(${limit}개)를 넘었습니다.\n\n백업을 되돌린 직후처럼 보관함 폴더가 일부만 보이는 상태라면, 이 삭제를 기록할 때 모든 기기에서 파일이 지워집니다.\n\n${paths}\n\nLiveSync가 꺼져 있는 동안 이 파일들을 옮기거나 이름을 바꿨다면 '다른 기기에서도 지우기'를 고르세요. 새 위치의 파일은 그대로 남습니다.",
-    },
     "offlineScanner.msgMoreOfflineDeletions": {
         def: "…and ${count} more",
-        ko: "…그 밖에 ${count}개",
+        ko: "…외 ${count}개",
     },
-    "offlineScanner.optionDeleteEverywhere": {
-        def: "Delete on other devices too",
-        ko: "다른 기기에서도 지우기",
-    },
-    "offlineScanner.optionLater": {
-        def: "Decide later",
-        ko: "나중에",
-    },
-    "offlineScanner.optionRestore": {
-        def: "Restore the files",
-        ko: "되살리기",
-    },
-    "offlineScanner.titleConfirmOfflineDeletions": {
-        def: "Files deleted while LiveSync was not running",
-        ko: "LiveSync가 꺼져 있는 동안 지워진 파일",
+    "offlineScanner.msgOfflineDeletionLimitExceeded": {
+        def: "The scan stopped before reconciling any file. ${count} files are in the local database but missing from storage, and recording them as deleted would delete them on every device. A scan records up to ${limit} such deletions without confirmation.\n\n${paths}\n\nEvery path is logged at the information level. Before scanning again, check that the vault folder is complete: a restore from a backup has finished, a network or cloud folder is fully available, and no other tool is still rewriting the folder. If the files were deleted, moved, or renamed on purpose, allow the deletions for one scan.",
+        ko: "파일을 하나도 처리하지 않고 스캔을 멈췄습니다. 로컬 데이터베이스에는 있는데 저장소에 없는 파일이 ${count}개이고, 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다. 스캔이 확인 없이 기록하는 삭제는 ${limit}개까지입니다.\n\n${paths}\n\n모든 경로는 정보 수준 로그에 있습니다. 다시 스캔하기 전에 보관함 폴더가 온전한지 확인하세요. 백업 복원이 끝났는지, 네트워크·클라우드 폴더가 모두 준비됐는지, 다른 도구가 폴더를 고쳐 쓰는 중은 아닌지 봅니다. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 한 번의 스캔에 한해 삭제를 허락하세요.",
     },
     Ok: {
         def: "Ok",

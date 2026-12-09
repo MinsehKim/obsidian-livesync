@@ -17,7 +17,10 @@ import type { InjectableServiceHub } from "@vrtmrz/livesync-commonlib/compat/ser
 import type { LiveSyncCore } from "@/main.ts";
 import { initialiseWorkerModule } from "@vrtmrz/livesync-commonlib/compat/worker/bgWorker";
 import { manifestVersion, packageVersion } from "@vrtmrz/livesync-commonlib/compat/common/coreEnvVars";
-import { VaultScanResults } from "@vrtmrz/livesync-commonlib/compat/serviceFeatures/offlineScanner";
+import {
+    VaultScanResults,
+    type OfflineDeletionLimitReport,
+} from "@vrtmrz/livesync-commonlib/compat/serviceFeatures/offlineScanner";
 import type { ReflectionTarget } from "@vrtmrz/livesync-commonlib/replication";
 
 const OBSIDIAN_PLATFORMS = new Set([
@@ -48,7 +51,39 @@ async function retainStartupReflectionFailure(
     await services.replication.onFileReflectionFailed(target, error);
 }
 
+/** The number of paths which the dialogue about a stopped start-up scan lists. */
+const OFFLINE_DELETION_PREVIEW_COUNT = 10;
+
 export class ModuleLiveSyncMain extends AbstractModule {
+    /**
+     * Ask whether to record the offline deletions which stopped the start-up scan.
+     * @returns True only when a person chose to record them for this run.
+     * @remarks The first button keeps LiveSync stopped. A dialogue gives the keyboard focus to its first button, so
+     * neither a stray key press, a dismissed dialogue, nor a host which answers by itself records the deletions.
+     */
+    async _askToRecordOfflineDeletionsOnce({ paths, limit }: OfflineDeletionLimitReport): Promise<boolean> {
+        const KEEP_STOPPED = $msg("moduleLiveSyncMain.optionKeepLiveSyncStopped");
+        const RECORD_ONCE = $msg("moduleLiveSyncMain.optionRecordDeletionsOnce");
+        const listed = paths.slice(0, OFFLINE_DELETION_PREVIEW_COUNT).map((path) => `- \`${path}\``);
+        if (paths.length > listed.length) {
+            // An empty line ends the list, so that this line is not read as part of its last item.
+            listed.push(
+                "",
+                $msg("moduleLiveSyncMain.msgMoreOfflineDeletions", { count: `${paths.length - listed.length}` })
+            );
+        }
+        // The paths are inserted afterwards, so that a `$` in a file name is not read as a replacement pattern.
+        const message = $msg("moduleLiveSyncMain.msgOfflineDeletionsStopped", {
+            count: `${paths.length}`,
+            limit: `${limit}`,
+        }).replace("${paths}", () => listed.join("\n"));
+        const answer = await this.core.confirm.askSelectStringDialogue(message, [KEEP_STOPPED, RECORD_ONCE], {
+            defaultAction: KEEP_STOPPED,
+            title: $msg("moduleLiveSyncMain.titleOfflineDeletionsStopped"),
+        });
+        return answer === RECORD_ONCE;
+    }
+
     async _onLiveSyncReady() {
         if (!(await this.core.services.appLifecycle.onLayoutReady())) return false;
         eventHub.emitEvent(EVENT_LAYOUT_READY);
@@ -81,20 +116,43 @@ export class ModuleLiveSyncMain extends AbstractModule {
             !isObsidianPlatform(this.services.API.getPlatform()) ||
             this.settings.strictContentCheckOnStartup === true ||
             this.core.startupDatabaseOptions.continueOnFileFailure === false;
-        const initialisationResult = await this.services.databaseEvents.initialiseDatabase(
+        // A start-up scan which would record more offline deletions than its limit stops, and reports them here.
+        const stopped: { offlineDeletions?: OfflineDeletionLimitReport } = {};
+        const scanOptions = {
+            strictContentCheck,
+            ...(continueOnFileFailure && this.core.startupDatabaseOptions.recoverFileReflectionFailures
+                ? {
+                      onReflectionFailed: retainStartupReflectionFailure.bind(undefined, this.services),
+                  }
+                : {}),
+            ...(this.core.startupDatabaseOptions.ignoreOfflineDeletionLimit === true
+                ? { ignoreOfflineDeletionLimit: true }
+                : {}),
+            onOfflineDeletionLimitExceeded: (report: OfflineDeletionLimitReport) => {
+                stopped.offlineDeletions = report;
+            },
+        };
+        let initialisationResult = await this.services.databaseEvents.initialiseDatabase(
             false,
             false,
             ignoreSuspending,
             continueOnFileFailure,
-            {
-                strictContentCheck,
-                ...(continueOnFileFailure && this.core.startupDatabaseOptions.recoverFileReflectionFailures
-                    ? {
-                          onReflectionFailed: retainStartupReflectionFailure.bind(undefined, this.services),
-                      }
-                    : {}),
-            }
+            scanOptions
         );
+        if (
+            initialisationResult === VaultScanResults.FAILED &&
+            stopped.offlineDeletions !== undefined &&
+            (await this._askToRecordOfflineDeletionsOnce(stopped.offlineDeletions))
+        ) {
+            // A person has seen the paths and chose to record the deletions. Only this run ignores the limit.
+            initialisationResult = await this.services.databaseEvents.initialiseDatabase(
+                false,
+                false,
+                ignoreSuspending,
+                continueOnFileFailure,
+                { ...scanOptions, ignoreOfflineDeletionLimit: true }
+            );
+        }
         if (initialisationResult === VaultScanResults.FAILED) {
             this._log($msg("Ui.Common.LocalDatabaseInitialisationFailed"), LOG_LEVEL_NOTICE);
             //TODO:stop all sync.

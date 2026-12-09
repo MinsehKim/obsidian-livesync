@@ -15,7 +15,13 @@ vi.mock("@/common/events.ts", () => ({
 }));
 
 vi.mock("@/common/translation", () => ({
-    $msg: (message: string) => message,
+    // Keys stand for their messages. The dialogue about a stopped start-up scan keeps its placeholders.
+    $msg: (message: string, params: Record<string, string> = {}) =>
+        message === "moduleLiveSyncMain.msgOfflineDeletionsStopped"
+            ? `${params.count} files, limit ${params.limit}:\n\${paths}\nend`
+            : message === "moduleLiveSyncMain.msgMoreOfflineDeletions"
+              ? `and ${params.count} more`
+              : message,
     setLang: vi.fn(),
 }));
 
@@ -106,7 +112,10 @@ describe("ModuleLiveSyncMain", () => {
         const result = await ModuleLiveSyncMain.prototype._onLiveSyncReady.call(host as never);
 
         expect(result).toBe(false);
-        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, true, { strictContentCheck: false });
+        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, true, {
+            strictContentCheck: false,
+            onOfflineDeletionLimitExceeded: expect.any(Function),
+        });
         expect(log).toHaveBeenCalledWith("Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE);
     });
 
@@ -227,7 +236,10 @@ describe("ModuleLiveSyncMain", () => {
 
         await ModuleLiveSyncMain.prototype._onLiveSyncReady.call(host as never);
 
-        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, true, false, { strictContentCheck: true });
+        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, true, false, {
+            strictContentCheck: true,
+            onOfflineDeletionLimitExceeded: expect.any(Function),
+        });
     });
 
     it("passes the strict content check setting for ordinary Obsidian start-up", async () => {
@@ -255,7 +267,10 @@ describe("ModuleLiveSyncMain", () => {
 
         await ModuleLiveSyncMain.prototype._onLiveSyncReady.call(host as never);
 
-        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, true, { strictContentCheck: true });
+        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, true, {
+            strictContentCheck: true,
+            onOfflineDeletionLimitExceeded: expect.any(Function),
+        });
     });
 
     it.each(["server", "browser"])(
@@ -285,7 +300,10 @@ describe("ModuleLiveSyncMain", () => {
 
             await ModuleLiveSyncMain.prototype._onLiveSyncReady.call(host as never);
 
-            expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, true, { strictContentCheck: true });
+            expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, true, {
+                strictContentCheck: true,
+                onOfflineDeletionLimitExceeded: expect.any(Function),
+            });
         }
     );
 
@@ -317,6 +335,163 @@ describe("ModuleLiveSyncMain", () => {
 
         await ModuleLiveSyncMain.prototype._onLiveSyncReady.call(host as never);
 
-        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, false, { strictContentCheck: true });
+        expect(initialiseDatabase).toHaveBeenCalledWith(false, false, false, false, {
+            strictContentCheck: true,
+            onOfflineDeletionLimitExceeded: expect.any(Function),
+        });
+    });
+    describe("a start-up scan which stopped because many files are missing", () => {
+        const KEEP = "moduleLiveSyncMain.optionKeepLiveSyncStopped";
+        const RECORD = "moduleLiveSyncMain.optionRecordDeletionsOnce";
+        type ScanOptions = {
+            ignoreOfflineDeletionLimit?: boolean;
+            onOfflineDeletionLimitExceeded: (report: { paths: string[]; limit: number }) => void;
+        };
+
+        /** A host whose first initialisation stops for `paths`, and whose later ones return `afterwards`. */
+        function stoppedHost(paths: string[], answer: string | false, afterwards: boolean | string = true) {
+            const optionsSeen: ScanOptions[] = [];
+            const initialiseDatabase = vi.fn(
+                async (
+                    _notice: boolean,
+                    _reopen: boolean,
+                    _suspending: boolean,
+                    _failure: boolean,
+                    options: ScanOptions
+                ) => {
+                    optionsSeen.push(options);
+                    if (optionsSeen.length === 1) {
+                        options.onOfflineDeletionLimitExceeded({ paths, limit: 10 });
+                        return false;
+                    }
+                    return afterwards;
+                }
+            );
+            const askSelectStringDialogue = vi.fn(async () => answer);
+            const appLifecycle = {
+                onLayoutReady: vi.fn(async () => true),
+                onFirstInitialise: vi.fn(async () => true),
+                onScanningStartupIssues: vi.fn(async () => true),
+            };
+            const log = vi.fn();
+            const host = {
+                core: {
+                    startupDatabaseOptions: {},
+                    confirm: { askSelectStringDialogue },
+                    services: { appLifecycle },
+                },
+                services: {
+                    API: { getPlatform: () => "desktop" },
+                    appLifecycle,
+                    control: { applySettings: vi.fn(async () => undefined) },
+                    databaseEvents: { initialiseDatabase },
+                },
+                settings: { suspendFileWatching: false, suspendParseReplicationResult: false },
+                _log: log,
+                _askToRecordOfflineDeletionsOnce: ModuleLiveSyncMain.prototype._askToRecordOfflineDeletionsOnce,
+            };
+            return { host, initialiseDatabase, askSelectStringDialogue, appLifecycle, log, optionsSeen };
+        }
+        const start = (host: unknown) => ModuleLiveSyncMain.prototype._onLiveSyncReady.call(host as never);
+        const paths = Array.from({ length: 12 }, (_, i) => `Folder/note-${i + 1}.md`);
+
+        it.each([
+            ["chooses to keep LiveSync stopped", KEEP],
+            ["dismisses the dialogue", false],
+        ] as const)("stays stopped when the person %s", async (_name, answer) => {
+            const f = stoppedHost(paths, answer);
+
+            await expect(start(f.host)).resolves.toBe(false);
+
+            expect(f.askSelectStringDialogue).toHaveBeenCalledOnce();
+            expect(f.initialiseDatabase).toHaveBeenCalledOnce();
+            expect(f.appLifecycle.onFirstInitialise).not.toHaveBeenCalled();
+            expect(f.log).toHaveBeenCalledWith("Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE);
+        });
+
+        it("offers to keep LiveSync stopped first and by default", async () => {
+            const f = stoppedHost(paths, KEEP);
+
+            await start(f.host);
+
+            const [message, buttons, options] = f.askSelectStringDialogue.mock.calls[0] as unknown as [
+                string,
+                string[],
+                { defaultAction: string; title: string },
+            ];
+            expect(buttons).toEqual([KEEP, RECORD]);
+            expect(options.defaultAction).toBe(KEEP);
+            expect(options.title).toBe("moduleLiveSyncMain.titleOfflineDeletionsStopped");
+            // The number, the limit, the first ten paths, and how many more there are.
+            expect(message).toBe(
+                [
+                    "12 files, limit 10:",
+                    ...paths.slice(0, 10).map((path) => `- \`${path}\``),
+                    "",
+                    "and 2 more",
+                    "end",
+                ].join("\n")
+            );
+        });
+
+        it("shows a path with a dollar sign as it is", async () => {
+            const f = stoppedHost(["Prices/$&.md", "Prices/$1 and $'.md"], KEEP);
+
+            await start(f.host);
+
+            const [[message]] = f.askSelectStringDialogue.mock.calls as unknown as [[string]];
+            expect(message).toBe("2 files, limit 10:\n- `Prices/$&.md`\n- `Prices/$1 and $'.md`\nend");
+        });
+
+        it("records the deletions for this run when the person chooses to", async () => {
+            const f = stoppedHost(paths, RECORD);
+
+            await expect(start(f.host)).resolves.toBe(true);
+
+            expect(f.initialiseDatabase).toHaveBeenCalledTimes(2);
+            expect(f.optionsSeen[0].ignoreOfflineDeletionLimit).toBeUndefined();
+            expect(f.optionsSeen[1].ignoreOfflineDeletionLimit).toBe(true);
+            expect(f.initialiseDatabase.mock.calls[1].slice(0, 4)).toEqual(
+                f.initialiseDatabase.mock.calls[0].slice(0, 4)
+            );
+            expect(f.appLifecycle.onFirstInitialise).toHaveBeenCalledOnce();
+            expect(f.log).not.toHaveBeenCalledWith("Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE);
+        });
+
+        it("asks once, and reports the failure, when the second initialisation fails as well", async () => {
+            const f = stoppedHost(paths, RECORD, false);
+
+            await expect(start(f.host)).resolves.toBe(false);
+
+            expect(f.initialiseDatabase).toHaveBeenCalledTimes(2);
+            expect(f.askSelectStringDialogue).toHaveBeenCalledOnce();
+            expect(f.log).toHaveBeenCalledWith("Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE);
+        });
+
+        it("does not ask when the initialisation failed for another reason", async () => {
+            const f = stoppedHost(paths, RECORD);
+            f.initialiseDatabase.mockImplementation(async () => false);
+
+            await expect(start(f.host)).resolves.toBe(false);
+
+            expect(f.askSelectStringDialogue).not.toHaveBeenCalled();
+            expect(f.initialiseDatabase).toHaveBeenCalledOnce();
+        });
+
+        it("passes a start-up option which ignores the limit for this run", async () => {
+            const f = stoppedHost(paths, KEEP);
+            (
+                f.host.core.startupDatabaseOptions as { ignoreOfflineDeletionLimit?: boolean }
+            ).ignoreOfflineDeletionLimit = true;
+            f.initialiseDatabase.mockImplementation(async (_n, _r, _s, _f, options: ScanOptions) => {
+                f.optionsSeen.push(options);
+                return true;
+            });
+
+            await expect(start(f.host)).resolves.toBe(true);
+
+            expect(f.optionsSeen[0].ignoreOfflineDeletionLimit).toBe(true);
+            expect(f.askSelectStringDialogue).not.toHaveBeenCalled();
+        });
     });
 });

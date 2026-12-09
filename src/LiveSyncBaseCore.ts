@@ -39,6 +39,8 @@ export interface StartupDatabaseOptions {
     readonly ignoreSuspending?: boolean;
     readonly continueOnFileFailure?: boolean;
     readonly recoverFileReflectionFailures?: boolean;
+    /** Let the start-up scan of this run record every offline deletion, after a person has reviewed the paths. */
+    readonly ignoreOfflineDeletionLimit?: boolean;
 }
 
 type CompatibilityReplicatorView = ReplicatorInstance & Partial<LiveSyncAbstractReplicator>;

@@ -1,24 +1,23 @@
 /**
- * Proves in real Obsidian that the start-up scan asks before it records many
- * files as deleted while the application was stopped.
+ * Proves in real Obsidian that the start-up scan stops, instead of recording them, when many files were removed
+ * while the application was stopped, and that a person can then record the deletions for one run.
  *
- * The Vault holds thirty notes, so the limit is ten. Seventeen notes are removed
- * from disk while Obsidian is stopped. The following launches check, in order:
+ * The Vault holds thirty notes, so the limit is ten. Seventeen notes are removed from disk while Obsidian is
+ * stopped. The following launches check, in order:
  *
- * 1. the dialogue opens, and pressing Enter at once, which activates the button that holds the keyboard focus,
- *    decides later: the Metadata and the last-seen records are kept;
- * 2. eight notes are put back, so nine remain missing, which is under the limit: the dialogue still opens,
- *    because the earlier answer left those notes for later, and it says so;
- * 3. the dialogue opens once more after it was dismissed, and restoring writes the notes back;
- * 4. notes come back while the dialogue is open, and restoring leaves them as they came back;
- * 5. notes come back while the dialogue is open, and confirming records only the other deletions;
- * 6. five removed notes stay under the limit and are recorded without a dialogue.
+ * 1. the start-up scan stops and the dialogue opens; pressing Enter at once, which activates the button that holds
+ *    the keyboard focus, keeps LiveSync stopped: it is not ready, no Metadata is deleted, no note is written back,
+ *    and the last-seen records stay;
+ * 2. nothing is remembered: the next start stops and asks again, and a dismissed dialogue keeps LiveSync stopped;
+ * 3. the next start asks again, and recording the deletions this once records the seventeen and nothing else,
+ *    after which LiveSync is ready;
+ * 4. five removed notes stay under the limit and are recorded at start-up without a dialogue.
  *
- * No remote service is required. Set E2E_OFFLINE_DELETION_LANGUAGE=ko to run the
- * scenario with the Korean catalogue.
+ * No remote service is required. Set E2E_OFFLINE_DELETION_LANGUAGE=ko to run the scenario with the Korean
+ * catalogue, and E2E_OBSIDIAN_ARTIFACT_ROOT to the folder of the build under test.
  */
 import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { evalObsidianJson } from "../runner/cli.ts";
 import { discoverObsidianCli, requireObsidianBinary } from "../runner/environment.ts";
@@ -41,20 +40,18 @@ const language = process.env.E2E_OFFLINE_DELETION_LANGUAGE ?? "";
 const labels =
     language === "ko"
         ? {
-              title: "LiveSync가 꺼져 있는 동안 지워진 파일",
-              delete: "다른 기기에서도 지우기",
-              restore: "되살리기",
-              later: "나중에",
-              overLimit: "확인 없이 기록하는 삭제 한도",
-              askingAgain: "아직 정해지지 않은 것이 남아 있어 다시 묻습니다",
+              title: "이 보관함에서 없어진 파일이 많습니다",
+              keep: "LiveSync를 멈춘 채로 두기",
+              record: "이번만 삭제로 기록",
+              stopped: "동기화를 시작하기 전에 멈췄습니다",
+              more: "외",
           }
         : {
-              title: "Files deleted while LiveSync was not running",
-              delete: "Delete on other devices too",
-              restore: "Restore the files",
-              later: "Decide later",
-              overLimit: "recorded without confirmation",
-              askingAgain: "asking again because an earlier question",
+              title: "Many files are missing from this vault",
+              keep: "Keep LiveSync stopped",
+              record: "Record the deletions this once",
+              stopped: "it has stopped before starting synchronisation",
+              more: "more",
           };
 
 const noteCount = 30;
@@ -67,26 +64,12 @@ const overLimitPaths = allPaths.slice(0, overLimitCount);
 const underLimitPaths = allPaths.slice(overLimitCount, overLimitCount + underLimitCount);
 const untouchedPaths = allPaths.slice(overLimitCount + underLimitCount);
 const contentOf = (path: string) => `# ${path}\n\nOffline deletion limit fixture.\n`;
-// After the first question is dismissed, eight notes are put back while Obsidian is stopped. Nine stay missing,
-// which is no more than the limit.
-const stillMissingPaths = overLimitPaths.slice(0, 9);
-const putBackPaths = overLimitPaths.slice(9);
-// Notes which come back on disk while the question is open, as a cloud client or a backup copy would write them.
-const returnedBeforeRestore = overLimitPaths.slice(0, 3);
-const returnedBeforeDelete = overLimitPaths.slice(3, 6);
-const returnedContentOf = (path: string) => `# ${path}\n\nThis note came back while the question was open.\n`;
-// A note edited after the last scan is newer than its last-seen record. When it is missing, the scan restores it
-// without counting it as an offline deletion, so the question does not list it.
-const editedPath = untouchedPaths[untouchedPaths.length - 1];
-const editedContent = `# ${editedPath}\n\nEdited inside Obsidian after the last scan.\n`;
 
 type NoteState = {
     path: string;
     exists: boolean;
-    content: string | null;
     hasMetadata: boolean;
     metadataDeleted: boolean;
-    metadataSize: number | null;
     lastSeen: boolean;
 };
 
@@ -100,10 +83,8 @@ function stateProbe(paths: readonly string[]): string {
         "const states=[];",
         "for(const path of paths){",
         "const meta=await core.localDatabase.getDBEntryMeta(path,{conflicts:true},true);",
-        "const file=app.vault.getAbstractFileByPath(path);",
-        "states.push({path,exists:!!file,content:file?await app.vault.read(file):null,hasMetadata:!!meta,",
-        "metadataDeleted:!!(meta&&meta.deleted),metadataSize:meta?meta.size:null,",
-        "lastSeen:keys.includes(path.toLowerCase())});",
+        "states.push({path,exists:!!app.vault.getAbstractFileByPath(path),hasMetadata:!!meta,",
+        "metadataDeleted:!!(meta&&meta.deleted),lastSeen:keys.includes(path.toLowerCase())});",
         "}",
         "return JSON.stringify(states);",
         "})()",
@@ -136,63 +117,53 @@ async function waitForStates(
     );
 }
 
+async function isReady(cliBinary: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+    const state = await evalObsidianJson<{ ready: boolean }>(
+        cliBinary,
+        `(async()=>JSON.stringify({ready:!!${LIVESYNC_PLUGIN_EXPRESSION}.core.services.appLifecycle.isReady()}))()`,
+        env
+    );
+    return state.ready;
+}
+
 async function removeFromDisk(vaultPath: string, paths: readonly string[]): Promise<void> {
     for (const path of paths) await rm(join(vaultPath, path));
 }
 
-async function writeToDisk(vaultPath: string, paths: readonly string[]): Promise<void> {
-    for (const path of paths) await writeFile(join(vaultPath, path), returnedContentOf(path), "utf8");
-}
-
-/**
- * Wait for the confirmation, check its content, capture it, and return the visible text.
- * @param missing - The paths which the question is expected to count, in the order in which it lists them.
- * @remarks Above the limit the question names the limit. At or under it, the question can only be open because
- * an earlier answer left these notes for later, and it has to say so instead.
- */
-async function captureConfirmation(
-    session: ObsidianLiveSyncSession,
-    filename: string,
-    missing: readonly string[] = overLimitPaths
-): Promise<string> {
+/** Wait for the dialogue about the stopped scan, check its content, capture it, and return the visible text. */
+async function captureDialogue(session: ObsidianLiveSyncSession, filename: string): Promise<string> {
     let text = "";
     const screenshot = await captureObsidianDialogue(session.remoteDebuggingPort, filename, async (page) => {
         const dialogue = await waitForVisibleObsidianDialogue(page, labels.title, 90_000);
         text = await dialogue.innerText();
     });
-    console.log(`Confirmation captured: ${screenshot}`);
-    const expectedListed = missing.slice(0, listedCount);
+    console.log(`Dialogue captured: ${screenshot}`);
     const listed = allPaths.filter((path) => text.includes(path));
-    assertEqual(listed.join(), expectedListed.join(), "The confirmation did not list the expected paths.");
-    assertEqual(text.includes(String(missing.length)), true, "The confirmation did not state the number of files.");
-    if (missing.length > expectedLimit) {
-        assertEqual(text.includes(labels.overLimit), true, "The confirmation did not say that the limit was passed.");
-        assertEqual(text.includes(String(expectedLimit)), true, "The confirmation did not state the limit.");
-        assertEqual(
-            text.includes(String(missing.length - listedCount)),
-            true,
-            "The confirmation did not state how many paths were left out."
-        );
-        assertEqual(text.includes(labels.askingAgain), false, "The confirmation claimed an earlier answer.");
-    } else {
-        assertEqual(text.includes(labels.askingAgain), true, "The confirmation did not say why it asks again.");
-        assertEqual(text.includes(labels.overLimit), false, "The confirmation named a limit which was not passed.");
-    }
-    for (const label of [labels.delete, labels.restore, labels.later]) {
-        assertEqual(text.includes(label), true, `The confirmation did not offer '${label}'.`);
+    assertEqual(
+        listed.join(),
+        overLimitPaths.slice(0, listedCount).join(),
+        "The dialogue did not list the first ten paths."
+    );
+    assertEqual(text.includes(String(overLimitCount)), true, "The dialogue did not state the number of files.");
+    assertEqual(text.includes(String(expectedLimit)), true, "The dialogue did not state the limit.");
+    assertEqual(text.includes(labels.stopped), true, "The dialogue did not say that LiveSync has stopped.");
+    assertEqual(
+        text.includes(String(overLimitCount - listedCount)) && text.includes(labels.more),
+        true,
+        "The dialogue did not state how many paths were left out."
+    );
+    for (const label of [labels.keep, labels.record]) {
+        assertEqual(text.includes(label), true, `The dialogue did not offer '${label}'.`);
     }
     return text;
 }
 
 /**
- * Answer the open confirmation.
+ * Answer the open dialogue.
  * @param answer - A button label to click, "dismiss" for Escape, or "enter" for the Enter key, which activates
  * whichever button holds the keyboard focus when the dialogue opens.
  */
-async function answerConfirmation(
-    session: ObsidianLiveSyncSession,
-    answer: string | "dismiss" | "enter"
-): Promise<void> {
+async function answerDialogue(session: ObsidianLiveSyncSession, answer: string | "dismiss" | "enter"): Promise<void> {
     await withObsidianPage(session.remoteDebuggingPort, async (page) => {
         const dialogue = await waitForVisibleObsidianDialogue(page, labels.title, 30_000);
         if (answer === "dismiss") {
@@ -206,7 +177,7 @@ async function answerConfirmation(
     });
 }
 
-async function confirmationIsVisible(session: ObsidianLiveSyncSession): Promise<boolean> {
+async function dialogueIsVisible(session: ObsidianLiveSyncSession): Promise<boolean> {
     return await withObsidianPage(session.remoteDebuggingPort, async (page) => {
         for (const candidate of page.context().pages()) {
             const dialogue = candidate.locator(".modal-container").filter({ hasText: labels.title }).last();
@@ -230,6 +201,26 @@ async function main(): Promise<void> {
     const stop = async () => {
         if (session) await session.app.stop();
         session = undefined;
+    };
+    /** Check that LiveSync stayed stopped and left every note as it was. */
+    const expectStopped = async (label: string) => {
+        const env = session!.cliEnv;
+        // Give a start which should not happen the time to happen.
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        assertEqual(await isReady(cliBinary, env), false, `${label}: LiveSync became ready.`);
+        const states = await readStates(cliBinary, env, allPaths);
+        const missing = states.filter((state) => overLimitPaths.includes(state.path));
+        assertEqual(
+            missing.every((state) => !state.exists && state.hasMetadata && !state.metadataDeleted && state.lastSeen),
+            true,
+            `${label}: a missing note was restored or recorded as deleted: ${JSON.stringify(missing.find((s) => s.exists || s.metadataDeleted || !s.lastSeen))}`
+        );
+        const others = states.filter((state) => !overLimitPaths.includes(state.path));
+        assertEqual(
+            others.every((state) => state.exists && state.hasMetadata && !state.metadataDeleted),
+            true,
+            `${label}: a note which was not removed changed.`
+        );
     };
 
     try {
@@ -311,220 +302,62 @@ async function main(): Promise<void> {
         await waitForStates(cliBinary, session!.cliEnv, allPaths, "Last-seen records", (s) => s.lastSeen);
         await stop();
 
-        // 1. Over the limit: the dialogue opens, and a key press at once keeps everything.
+        // 1. Over the limit: the scan stops, the dialogue opens, and a key press at once keeps LiveSync stopped.
         await removeFromDisk(vault.path, overLimitPaths);
         await restart();
-        await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}.png`);
-        // Start-up waits for the answer, so nothing is replicated while the question is open.
-        const waiting = await evalObsidianJson<{ appReady: boolean }>(
-            cliBinary,
-            `(async()=>JSON.stringify({appReady:${LIVESYNC_PLUGIN_EXPRESSION}.core.services.appLifecycle.isReady()}))()`,
-            session!.cliEnv
+        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}.png`);
+        assertEqual(
+            await isReady(cliBinary, session!.cliEnv),
+            false,
+            "LiveSync became ready while the dialogue was open."
         );
-        assertEqual(waiting.appReady, false, "The plug-in became ready while the question was open.");
         // Enter activates the button which holds the keyboard focus when the dialogue opens. A stray key press
-        // must not record the deletions, so that button has to be the one which decides later.
-        await answerConfirmation(session!, "enter");
+        // must not record the deletions, so that button has to be the one which keeps LiveSync stopped.
+        await answerDialogue(session!, "enter");
+        await expectStopped("After pressing Enter");
+        console.log("1. Pressing Enter as the dialogue opened kept LiveSync stopped, and no note changed.");
+        await stop();
+
+        // 2. Nothing is remembered: the next start asks again. A dismissed dialogue keeps LiveSync stopped.
+        await restart();
+        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-again.png`);
+        await answerDialogue(session!, "dismiss");
+        await expectStopped("After dismissing");
+        assertEqual(await dialogueIsVisible(session!), false, "The dialogue opened a second time in one start.");
+        console.log("2. The next start asked again, and dismissing the dialogue kept LiveSync stopped.");
+        await stop();
+
+        // 3. Recording the deletions this once records the seventeen and nothing else.
+        await restart();
+        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-record.png`);
+        await answerDialogue(session!, labels.record);
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
         await waitForStates(
             cliBinary,
             session!.cliEnv,
             overLimitPaths,
-            "After pressing Enter",
-            (s) => !s.exists && s.hasMetadata && !s.metadataDeleted && s.lastSeen
+            "Deletions which the person allowed",
+            (s) => !s.exists && s.metadataDeleted && !s.lastSeen
         );
         await waitForStates(
             cliBinary,
             session!.cliEnv,
             [...underLimitPaths, ...untouchedPaths],
-            "Other notes",
-            (s) => s.exists
-        );
-        console.log("Pressing Enter as the confirmation opened kept the Metadata and the last-seen records.");
-        await stop();
-
-        // 2. Eight notes are put back while Obsidian is stopped. Nine are still missing, which is under the limit,
-        // but the dismissed question left them for later: the scan asks again instead of recording the deletions.
-        for (const path of putBackPaths) await writeFile(join(vault.path, path), contentOf(path), "utf8");
-        await restart();
-        await captureConfirmation(
-            session!,
-            `offline-deletion-limit-${language || "en"}-asking-again.png`,
-            stillMissingPaths
-        );
-        // A scan which is requested while the question is open waits behind the start-up scan, as the command
-        // 'Scan storage and database again' does. The answer has to cover that scan too.
-        await evalObsidianJson(
-            cliBinary,
-            [
-                "(async()=>{",
-                `const services=${LIVESYNC_PLUGIN_EXPRESSION}.core.services;`,
-                "window.__e2eQueuedScan=services.vault.scanVault(true);",
-                "return JSON.stringify(true);",
-                "})()",
-            ].join(""),
-            session!.cliEnv
-        );
-        await answerConfirmation(session!, "dismiss");
-        await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
-        // The queued scan finishes without a second question. Had it asked, this would wait for an answer.
-        const queuedScan = await evalObsidianJson<{ completed: boolean }>(
-            cliBinary,
-            "(async()=>JSON.stringify({completed:(await window.__e2eQueuedScan)===true}))()",
-            session!.cliEnv
-        );
-        assertEqual(queuedScan.completed, true, "The scan which waited behind the question did not complete.");
-        assertEqual(
-            await confirmationIsVisible(session!),
-            false,
-            "The scan which waited behind the question asked again."
-        );
-        await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            stillMissingPaths,
-            "After dismissing",
-            (s) => !s.exists && s.hasMetadata && !s.metadataDeleted && s.lastSeen
-        );
-        await waitForStates(cliBinary, session!.cliEnv, putBackPaths, "Notes put back", (s) => s.exists);
-        console.log(
-            "Nine missing notes under the limit were asked about again, and kept, also by a scan which waited."
-        );
-        await stop();
-
-        // 3. A dismissed dialogue is remembered as well; restoring writes the notes back.
-        await restart();
-        await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-again.png`, stillMissingPaths);
-        await answerConfirmation(session!, labels.restore);
-        await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
-        const restored = await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            overLimitPaths,
-            "After restoring",
-            (s) => s.exists && !s.metadataDeleted
-        );
-        for (const state of restored) {
-            assertEqual(state.content, contentOf(state.path), `Restored content differs: ${state.path}.`);
-        }
-        console.log("Restoring wrote the nine notes back with their content.");
-
-        // Edit one more note, late enough for the database entry to be newer than its last-seen record.
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        await evalObsidianJson(
-            cliBinary,
-            [
-                "(async()=>{",
-                "const file=app.vault.getAbstractFileByPath(" + JSON.stringify(editedPath) + ");",
-                "await app.vault.modify(file," + JSON.stringify(editedContent) + ");",
-                "return JSON.stringify(true);",
-                "})()",
-            ].join(""),
-            session!.cliEnv
-        );
-        await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            [editedPath],
-            "Edit stored",
-            (s) => s.metadataSize === Buffer.byteLength(editedContent)
-        );
-        await stop();
-
-        // 4. Removed again: notes come back while the question is open, and restoring leaves them alone. The edited
-        // note is missing too, but it is restored rather than counted, so the question still lists seventeen.
-        await removeFromDisk(vault.path, [...overLimitPaths, editedPath]);
-        await restart();
-        await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-returned.png`);
-        await writeToDisk(vault.path, [...returnedBeforeRestore, editedPath]);
-        // Obsidian notices files written from outside a moment later, as it would before a person answers.
-        await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            [...returnedBeforeRestore, editedPath],
-            "Returned notes noticed",
-            (s) => s.exists
-        );
-        await answerConfirmation(session!, labels.restore);
-        await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
-        const [returnedUncounted] = await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            [editedPath],
-            "Returned note which was not counted",
-            (s) => s.exists && !s.metadataDeleted
-        );
-        assertEqual(
-            returnedUncounted.content,
-            returnedContentOf(editedPath),
-            "A returned note which the question did not count was overwritten."
-        );
-        const restoredAgain = await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            overLimitPaths,
-            "After restoring with returned notes",
-            (s) => s.exists && !s.metadataDeleted
-        );
-        for (const state of restoredAgain) {
-            const expected = returnedBeforeRestore.includes(state.path)
-                ? returnedContentOf(state.path)
-                : contentOf(state.path);
-            assertEqual(state.content, expected, `Content after restoring differs: ${state.path}.`);
-        }
-        console.log("Restoring left the three notes which came back as they came back.");
-        await stop();
-
-        // A scan which sees every file again refreshes the last-seen records.
-        await restart();
-        await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
-        await waitForStates(cliBinary, session!.cliEnv, allPaths, "Refreshed records", (s) => s.exists && s.lastSeen);
-        await stop();
-
-        // 5. Removed again: three notes come back while the question is open, and confirming keeps them.
-        await removeFromDisk(vault.path, overLimitPaths);
-        await restart();
-        await captureConfirmation(session!, `offline-deletion-limit-${language || "en"}-confirm.png`);
-        await writeToDisk(vault.path, returnedBeforeDelete);
-        await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            returnedBeforeDelete,
-            "Returned notes noticed",
-            (s) => s.exists
-        );
-        await answerConfirmation(session!, labels.delete);
-        await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
-        await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            overLimitPaths.filter((path) => !returnedBeforeDelete.includes(path)),
-            "After confirming",
-            (s) => !s.exists && s.metadataDeleted && !s.lastSeen
-        );
-        const kept = await waitForStates(
-            cliBinary,
-            session!.cliEnv,
-            returnedBeforeDelete,
-            "Returned notes after confirming",
+            "Notes which were not removed",
             (s) => s.exists && s.hasMetadata && !s.metadataDeleted
         );
-        for (const state of kept) {
-            assertEqual(state.content, returnedContentOf(state.path), `A returned note was changed: ${state.path}.`);
-        }
-        console.log("Confirming recorded fourteen deletions and kept the three notes which came back.");
+        console.log("3. Recording the deletions this once recorded the seventeen and nothing else.");
         await stop();
 
-        // 6. Under the limit: five deletions are recorded without asking.
+        // 4. Under the limit: recorded at start-up without a dialogue.
         await removeFromDisk(vault.path, underLimitPaths);
         await restart();
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
-        assertEqual(await confirmationIsVisible(session!), false, "A confirmation opened under the limit.");
         await waitForStates(
             cliBinary,
             session!.cliEnv,
             underLimitPaths,
-            "Under the limit",
+            "Deletions under the limit",
             (s) => !s.exists && s.metadataDeleted
         );
         await waitForStates(
@@ -532,9 +365,10 @@ async function main(): Promise<void> {
             session!.cliEnv,
             untouchedPaths,
             "Untouched notes",
-            (s) => s.exists && !s.metadataDeleted
+            (s) => s.exists && s.hasMetadata && !s.metadataDeleted
         );
-        console.log("Five deletions under the limit were recorded without a confirmation.");
+        assertEqual(await dialogueIsVisible(session!), false, "A dialogue opened although the limit was not passed.");
+        console.log("4. Five deletions under the limit were recorded at start-up without a dialogue.");
         console.log("Offline deletion limit scenario passed.");
     } finally {
         await stop().catch((error: unknown) => console.warn(error instanceof Error ? error.message : error));
