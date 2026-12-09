@@ -552,11 +552,13 @@ moduleLiveSyncMain:
   logVersionUpdate: LiveSync가 업데이트되었습니다. 호환성 문제가 있는 업데이트의 경우 모든 자동 동기화가 일시적으로 비활성화되었습니다. 활성화하기 전에 모든 기기가 최신 상태인지 확인하세요.
   msgMoreOfflineDeletions: "…외 ${count}개"
   msgOfflineDeletionsStopped: |-
-    로컬 데이터베이스에는 있는데 이 보관함에 없는 파일이 ${count}개입니다. Self-hosted LiveSync가 스스로 기록하는 삭제 한도(${limit}개)보다 많아서, 동기화를 시작하기 전에 멈췄습니다. 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다.
+    로컬 데이터베이스에는 있는데 이 보관함에 없는 파일이 ${count}개입니다. Self-hosted LiveSync가 확인 없이 기록하는 삭제 한도(${limit}개)보다 많아서, 동기화를 시작하기 전에 멈췄습니다. 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다.
 
     ${paths}
 
-    전체 목록은 로그에 있습니다. 백업 복원이나 클라우드 폴더 동기화가 덜 끝나서 보관함 폴더가 온전하지 않은 것이라면, LiveSync를 멈춘 채로 두고 파일이 돌아온 뒤 Obsidian을 다시 시작하세요. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 이번 한 번만 삭제로 기록할 수 있습니다.
+    백업 복원이나 클라우드 폴더 동기화가 덜 끝나서 보관함 폴더가 온전하지 않은 것이라면, LiveSync를 멈춘 채로 두고 파일이 돌아온 뒤 Obsidian을 다시 시작하세요. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 이번 한 번만 삭제로 기록할 수 있습니다. 기록하기 전에 다시 세어 보고, 그사이 다른 파일이 없어졌으면 다시 묻습니다.
+
+    이 선택은 Obsidian을 시작할 때 나옵니다. 다시 보려면 Obsidian을 다시 시작하세요.
   msgScramEnabled: |
     Self-hosted LiveSync가 일부 이벤트를 무시하도록 설정되어 있습니다. 이 설정이 맞습니까?
 
@@ -574,6 +576,7 @@ moduleLiveSyncMain:
   optionKeepLiveSyncStopped: LiveSync를 멈춘 채로 두기
   optionRecordDeletionsOnce: 이번만 삭제로 기록
   optionResumeAndRestart: 재개 후 Obsidian 재시작
+  titleAllOfflineDeletions: "전체 경로 ${count}개"
   titleOfflineDeletionsStopped: 이 보관함에서 없어진 파일이 많습니다
   titleScramEnabled: 긴급 정지 활성화됨
 moduleLocalDatabase:
@@ -1860,4 +1863,4 @@ offlineScanner:
 
     ${paths}
 
-    모든 경로는 정보 수준 로그에 있습니다. 다시 스캔하기 전에 보관함 폴더가 온전한지 확인하세요. 백업 복원이 끝났는지, 네트워크·클라우드 폴더가 모두 준비됐는지, 다른 도구가 폴더를 고쳐 쓰는 중은 아닌지 봅니다. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 한 번의 스캔에 한해 삭제를 허락하세요.
+    경로는 Obsidian을 시작할 때 뜨는 창에 있습니다. 다시 스캔하기 전에 보관함 폴더가 온전한지 확인하세요. 백업 복원이 끝났는지, 네트워크·클라우드 폴더가 모두 준비됐는지, 다른 도구가 폴더를 고쳐 쓰는 중은 아닌지 봅니다. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 그 창에서 '이번만 삭제로 기록'을 고르세요.

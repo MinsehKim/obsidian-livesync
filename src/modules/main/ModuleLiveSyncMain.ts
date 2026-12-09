@@ -51,8 +51,53 @@ async function retainStartupReflectionFailure(
     await services.replication.onFileReflectionFailed(target, error);
 }
 
-/** The number of paths which the dialogue about a stopped start-up scan lists. */
+/** The number of paths which the dialogue about a stopped start-up scan shows at once. */
 const OFFLINE_DELETION_PREVIEW_COUNT = 10;
+/** The number of paths which the folded list of that dialogue holds. Paths beyond it are counted, not named. */
+const OFFLINE_DELETION_FOLDED_COUNT = 1000;
+
+/**
+ * Write a path as inline code, whatever backticks it contains.
+ * @remarks A code span ends at a run of backticks as long as the one which opened it, so the fence is longer than
+ * any run in the path. The rest of the path is then shown as it is, without being read as Markdown.
+ */
+export function asInlineCode(path: string): string {
+    const longestRun = Math.max(0, ...(path.match(/`+/g) ?? []).map((run) => run.length));
+    const fence = "`".repeat(longestRun + 1);
+    const pad = path.startsWith("`") || path.endsWith("`") ? " " : "";
+    return `${fence}${pad}${path}${pad}${fence}`;
+}
+
+/**
+ * List the paths of a stopped start-up scan for its dialogue.
+ * @param paths - Every path which the scan would have recorded as deleted.
+ * @param more - Text for the paths which a list leaves out, given their number.
+ * @param allTitle - Title of the folded list, given the number of paths.
+ * @returns The first paths, and, when there are more, how many, followed by a folded list of up to a thousand of them.
+ */
+export function listOfflineDeletionPaths(
+    paths: readonly string[],
+    more: (count: number) => string,
+    allTitle: (count: number) => string
+): string {
+    const shown = paths.slice(0, OFFLINE_DELETION_PREVIEW_COUNT).map((path) => `- ${asInlineCode(path)}`);
+    if (paths.length <= shown.length) {
+        return shown.join("\n");
+    }
+    const folded = paths.slice(0, OFFLINE_DELETION_FOLDED_COUNT).map((path) => `> - ${asInlineCode(path)}`);
+    if (paths.length > folded.length) {
+        folded.push(">", `> ${more(paths.length - folded.length)}`);
+    }
+    // An empty line ends a list, so that the line which follows is not read as part of its last item.
+    return [
+        ...shown,
+        "",
+        more(paths.length - shown.length),
+        "",
+        `> [!DETAILS]- ${allTitle(paths.length)}`,
+        ...folded,
+    ].join("\n");
+}
 
 export class ModuleLiveSyncMain extends AbstractModule {
     /**
@@ -61,22 +106,19 @@ export class ModuleLiveSyncMain extends AbstractModule {
      * @remarks The first button keeps LiveSync stopped. A dialogue gives the keyboard focus to its first button, so
      * neither a stray key press, a dismissed dialogue, nor a host which answers by itself records the deletions.
      */
-    async _askToRecordOfflineDeletionsOnce({ paths, limit }: OfflineDeletionLimitReport): Promise<boolean> {
+    async askToRecordOfflineDeletionsOnce({ paths, limit }: OfflineDeletionLimitReport): Promise<boolean> {
         const KEEP_STOPPED = $msg("moduleLiveSyncMain.optionKeepLiveSyncStopped");
         const RECORD_ONCE = $msg("moduleLiveSyncMain.optionRecordDeletionsOnce");
-        const listed = paths.slice(0, OFFLINE_DELETION_PREVIEW_COUNT).map((path) => `- \`${path}\``);
-        if (paths.length > listed.length) {
-            // An empty line ends the list, so that this line is not read as part of its last item.
-            listed.push(
-                "",
-                $msg("moduleLiveSyncMain.msgMoreOfflineDeletions", { count: `${paths.length - listed.length}` })
-            );
-        }
+        const listed = listOfflineDeletionPaths(
+            paths,
+            (count) => $msg("moduleLiveSyncMain.msgMoreOfflineDeletions", { count: `${count}` }),
+            (count) => $msg("moduleLiveSyncMain.titleAllOfflineDeletions", { count: `${count}` })
+        );
         // The paths are inserted afterwards, so that a `$` in a file name is not read as a replacement pattern.
         const message = $msg("moduleLiveSyncMain.msgOfflineDeletionsStopped", {
             count: `${paths.length}`,
             limit: `${limit}`,
-        }).replace("${paths}", () => listed.join("\n"));
+        }).replace("${paths}", () => listed);
         const answer = await this.core.confirm.askSelectStringDialogue(message, [KEEP_STOPPED, RECORD_ONCE], {
             defaultAction: KEEP_STOPPED,
             title: $msg("moduleLiveSyncMain.titleOfflineDeletionsStopped"),
@@ -132,26 +174,33 @@ export class ModuleLiveSyncMain extends AbstractModule {
                 stopped.offlineDeletions = report;
             },
         };
-        let initialisationResult = await this.services.databaseEvents.initialiseDatabase(
-            false,
-            false,
-            ignoreSuspending,
-            continueOnFileFailure,
-            scanOptions
-        );
-        if (
-            initialisationResult === VaultScanResults.FAILED &&
-            stopped.offlineDeletions !== undefined &&
-            (await this._askToRecordOfflineDeletionsOnce(stopped.offlineDeletions))
-        ) {
-            // A person has seen the paths and chose to record the deletions. Only this run ignores the limit.
-            initialisationResult = await this.services.databaseEvents.initialiseDatabase(
+        const initialise = (options: typeof scanOptions & { ignoreOfflineDeletionLimit?: boolean }) =>
+            this.services.databaseEvents.initialiseDatabase(
                 false,
                 false,
                 ignoreSuspending,
                 continueOnFileFailure,
-                { ...scanOptions, ignoreOfflineDeletionLimit: true }
+                options
             );
+        let initialisationResult = await initialise(scanOptions);
+        // The paths which a person has chosen to record as deleted. The dialogue can stay open for any length of
+        // time, and more files can go missing meanwhile, so the scan counts again after every answer. Only a scan
+        // which names nothing but these paths is allowed to ignore the limit; any other path is asked about first.
+        const chosen = new Set<string>();
+        while (initialisationResult === VaultScanResults.FAILED && stopped.offlineDeletions !== undefined) {
+            const report = stopped.offlineDeletions;
+            stopped.offlineDeletions = undefined;
+            if (report.paths.every((path) => chosen.has(path))) {
+                initialisationResult = await initialise({ ...scanOptions, ignoreOfflineDeletionLimit: true });
+                break;
+            }
+            if (!(await this.askToRecordOfflineDeletionsOnce(report))) {
+                break;
+            }
+            for (const path of report.paths) {
+                chosen.add(path);
+            }
+            initialisationResult = await initialise(scanOptions);
         }
         if (initialisationResult === VaultScanResults.FAILED) {
             this._log($msg("Ui.Common.LocalDatabaseInitialisationFailed"), LOG_LEVEL_NOTICE);

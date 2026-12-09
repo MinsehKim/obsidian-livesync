@@ -9,8 +9,9 @@
  *    the keyboard focus, keeps LiveSync stopped: it is not ready, no Metadata is deleted, no note is written back,
  *    and the last-seen records stay;
  * 2. nothing is remembered: the next start stops and asks again, and a dismissed dialogue keeps LiveSync stopped;
- * 3. the next start asks again, and recording the deletions this once records the seventeen and nothing else,
- *    after which LiveSync is ready;
+ * 3. three more notes are removed while the dialogue is open: choosing to record the deletions does not record
+ *    them yet, because the scan counts again and asks about all twenty; choosing it again records the twenty and
+ *    nothing else, after which LiveSync is ready;
  * 4. five removed notes stay under the limit and are recorded at start-up without a dialogue.
  *
  * No remote service is required. Set E2E_OFFLINE_DELETION_LANGUAGE=ko to run the scenario with the Korean
@@ -43,26 +44,37 @@ const labels =
               title: "이 보관함에서 없어진 파일이 많습니다",
               keep: "LiveSync를 멈춘 채로 두기",
               record: "이번만 삭제로 기록",
-              stopped: "동기화를 시작하기 전에 멈췄습니다",
-              more: "외",
+              count: (count: number) => `이 보관함에 없는 파일이 ${count}개입니다`,
+              limit: (limit: number) => `삭제 한도(${limit}개)보다 많아서, 동기화를 시작하기 전에 멈췄습니다`,
+              more: (count: number) => `…외 ${count}개`,
+              all: (count: number) => `전체 경로 ${count}개`,
           }
         : {
               title: "Many files are missing from this vault",
               keep: "Keep LiveSync stopped",
               record: "Record the deletions this once",
-              stopped: "it has stopped before starting synchronisation",
-              more: "more",
+              count: (count: number) => `${count} files are in the local database but missing from this vault`,
+              limit: (limit: number) =>
+                  `more than the ${limit} deletions which Self-hosted LiveSync records without confirmation, so it has stopped before starting synchronisation`,
+              more: (count: number) => `…and ${count} more`,
+              all: (count: number) => `All ${count} paths`,
           };
 
 const noteCount = 30;
 const overLimitCount = 17;
+const meanwhileCount = 3;
 const underLimitCount = 5;
 const expectedLimit = 10;
 const listedCount = 10;
 const allPaths = Array.from({ length: noteCount }, (_, i) => `E2E/note-${String(i + 1).padStart(2, "0")}.md`);
 const overLimitPaths = allPaths.slice(0, overLimitCount);
-const underLimitPaths = allPaths.slice(overLimitCount, overLimitCount + underLimitCount);
-const untouchedPaths = allPaths.slice(overLimitCount + underLimitCount);
+// Notes which are removed while the dialogue is open, as a cloud client which is still working would remove them.
+const meanwhilePaths = allPaths.slice(overLimitCount, overLimitCount + meanwhileCount);
+const underLimitPaths = allPaths.slice(
+    overLimitCount + meanwhileCount,
+    overLimitCount + meanwhileCount + underLimitCount
+);
+const untouchedPaths = allPaths.slice(overLimitCount + meanwhileCount + underLimitCount);
 const contentOf = (path: string) => `# ${path}\n\nOffline deletion limit fixture.\n`;
 
 type NoteState = {
@@ -130,32 +142,45 @@ async function removeFromDisk(vaultPath: string, paths: readonly string[]): Prom
     for (const path of paths) await rm(join(vaultPath, path));
 }
 
-/** Wait for the dialogue about the stopped scan, check its content, capture it, and return the visible text. */
-async function captureDialogue(session: ObsidianLiveSyncSession, filename: string): Promise<string> {
-    let text = "";
+/**
+ * Wait for the dialogue about the stopped scan, check its content, and capture it.
+ * @param missing - The paths which the dialogue is expected to count, in the order in which it lists them.
+ */
+async function captureDialogue(
+    session: ObsidianLiveSyncSession,
+    filename: string,
+    missing: readonly string[]
+): Promise<void> {
+    let visible = "";
+    let everything = "";
     const screenshot = await captureObsidianDialogue(session.remoteDebuggingPort, filename, async (page) => {
         const dialogue = await waitForVisibleObsidianDialogue(page, labels.title, 90_000);
-        text = await dialogue.innerText();
+        visible = await dialogue.innerText();
+        // The list of all paths is folded, so it is in the document without being visible.
+        everything = (await dialogue.textContent()) ?? "";
     });
     console.log(`Dialogue captured: ${screenshot}`);
-    const listed = allPaths.filter((path) => text.includes(path));
-    assertEqual(
-        listed.join(),
-        overLimitPaths.slice(0, listedCount).join(),
-        "The dialogue did not list the first ten paths."
-    );
-    assertEqual(text.includes(String(overLimitCount)), true, "The dialogue did not state the number of files.");
-    assertEqual(text.includes(String(expectedLimit)), true, "The dialogue did not state the limit.");
-    assertEqual(text.includes(labels.stopped), true, "The dialogue did not say that LiveSync has stopped.");
-    assertEqual(
-        text.includes(String(overLimitCount - listedCount)) && text.includes(labels.more),
-        true,
-        "The dialogue did not state how many paths were left out."
-    );
-    for (const label of [labels.keep, labels.record]) {
-        assertEqual(text.includes(label), true, `The dialogue did not offer '${label}'.`);
+    for (const [what, sentence] of [
+        ["the number of files", labels.count(missing.length)],
+        ["the limit, or that LiveSync has stopped", labels.limit(expectedLimit)],
+        ["how many paths were left out", labels.more(missing.length - listedCount)],
+        ["the folded list of all paths", labels.all(missing.length)],
+        ["the choice to keep LiveSync stopped", labels.keep],
+        ["the choice to record the deletions", labels.record],
+    ]) {
+        assertEqual(visible.includes(sentence), true, `The dialogue did not state ${what}: '${sentence}'.`);
     }
-    return text;
+    const listedFirst = missing.slice(0, listedCount);
+    assertEqual(
+        listedFirst.every((path) => visible.includes(path)),
+        true,
+        "The dialogue did not show the first ten paths."
+    );
+    assertEqual(
+        allPaths.filter((path) => everything.includes(path)).join(),
+        [...missing].sort().join(),
+        "The dialogue did not hold exactly the missing paths."
+    );
 }
 
 /**
@@ -203,19 +228,19 @@ async function main(): Promise<void> {
         session = undefined;
     };
     /** Check that LiveSync stayed stopped and left every note as it was. */
-    const expectStopped = async (label: string) => {
+    const expectStopped = async (label: string, missing: readonly string[]) => {
         const env = session!.cliEnv;
         // Give a start which should not happen the time to happen.
         await new Promise((resolve) => setTimeout(resolve, 5_000));
         assertEqual(await isReady(cliBinary, env), false, `${label}: LiveSync became ready.`);
         const states = await readStates(cliBinary, env, allPaths);
-        const missing = states.filter((state) => overLimitPaths.includes(state.path));
+        const gone = states.filter((state) => missing.includes(state.path));
         assertEqual(
-            missing.every((state) => !state.exists && state.hasMetadata && !state.metadataDeleted && state.lastSeen),
+            gone.every((state) => !state.exists && state.hasMetadata && !state.metadataDeleted && state.lastSeen),
             true,
-            `${label}: a missing note was restored or recorded as deleted: ${JSON.stringify(missing.find((s) => s.exists || s.metadataDeleted || !s.lastSeen))}`
+            `${label}: a missing note was restored or recorded as deleted: ${JSON.stringify(gone.find((s) => s.exists || s.metadataDeleted || !s.lastSeen))}`
         );
-        const others = states.filter((state) => !overLimitPaths.includes(state.path));
+        const others = states.filter((state) => !missing.includes(state.path));
         assertEqual(
             others.every((state) => state.exists && state.hasMetadata && !state.metadataDeleted),
             true,
@@ -305,7 +330,7 @@ async function main(): Promise<void> {
         // 1. Over the limit: the scan stops, the dialogue opens, and a key press at once keeps LiveSync stopped.
         await removeFromDisk(vault.path, overLimitPaths);
         await restart();
-        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}.png`);
+        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}.png`, overLimitPaths);
         assertEqual(
             await isReady(cliBinary, session!.cliEnv),
             false,
@@ -314,28 +339,40 @@ async function main(): Promise<void> {
         // Enter activates the button which holds the keyboard focus when the dialogue opens. A stray key press
         // must not record the deletions, so that button has to be the one which keeps LiveSync stopped.
         await answerDialogue(session!, "enter");
-        await expectStopped("After pressing Enter");
+        await expectStopped("After pressing Enter", overLimitPaths);
         console.log("1. Pressing Enter as the dialogue opened kept LiveSync stopped, and no note changed.");
         await stop();
 
         // 2. Nothing is remembered: the next start asks again. A dismissed dialogue keeps LiveSync stopped.
         await restart();
-        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-again.png`);
+        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-again.png`, overLimitPaths);
         await answerDialogue(session!, "dismiss");
-        await expectStopped("After dismissing");
+        await expectStopped("After dismissing", overLimitPaths);
         assertEqual(await dialogueIsVisible(session!), false, "The dialogue opened a second time in one start.");
         console.log("2. The next start asked again, and dismissing the dialogue kept LiveSync stopped.");
         await stop();
 
-        // 3. Recording the deletions this once records the seventeen and nothing else.
+        // 3. More notes are removed while the dialogue is open. Choosing to record does not record them unseen.
         await restart();
-        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-record.png`);
+        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-first.png`, overLimitPaths);
+        await removeFromDisk(vault.path, meanwhilePaths);
+        await waitForStates(cliBinary, session!.cliEnv, meanwhilePaths, "Notes removed meanwhile", (s) => !s.exists);
+        await answerDialogue(session!, labels.record);
+        // The scan counted again, found other files missing as well, and asks about all twenty.
+        const nowMissing = [...overLimitPaths, ...meanwhilePaths];
+        await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-recount.png`, nowMissing);
+        const unseen = await readStates(cliBinary, session!.cliEnv, nowMissing);
+        assertEqual(
+            unseen.every((state) => !state.metadataDeleted && state.lastSeen),
+            true,
+            "A deletion was recorded before the person had been shown every missing note."
+        );
         await answerDialogue(session!, labels.record);
         await waitForLiveSyncCoreReady(cliBinary, session!.cliEnv);
         await waitForStates(
             cliBinary,
             session!.cliEnv,
-            overLimitPaths,
+            nowMissing,
             "Deletions which the person allowed",
             (s) => !s.exists && s.metadataDeleted && !s.lastSeen
         );
@@ -346,7 +383,8 @@ async function main(): Promise<void> {
             "Notes which were not removed",
             (s) => s.exists && s.hasMetadata && !s.metadataDeleted
         );
-        console.log("3. Recording the deletions this once recorded the seventeen and nothing else.");
+        assertEqual(await dialogueIsVisible(session!), false, "The dialogue opened once more after the last answer.");
+        console.log("3. Notes removed while the dialogue was open were asked about before the twenty were recorded.");
         await stop();
 
         // 4. Under the limit: recorded at start-up without a dialogue.

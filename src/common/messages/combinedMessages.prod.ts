@@ -5158,8 +5158,8 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         ko: "…외 ${count}개",
     },
     "moduleLiveSyncMain.msgOfflineDeletionsStopped": {
-        def: "${count} files are in the local database but missing from this vault. That is more than the ${limit} deletions which Self-hosted LiveSync records by itself, so it has stopped before starting synchronisation. Recording them as deleted would delete them on every device.\n\n${paths}\n\nThe full list is in the log. If the vault folder is incomplete, for example because a restore or a cloud folder has not finished, keep LiveSync stopped, wait until the files are back, and restart Obsidian. If you deleted, moved, or renamed these files on purpose, you can record the deletions this once.",
-        ko: "로컬 데이터베이스에는 있는데 이 보관함에 없는 파일이 ${count}개입니다. Self-hosted LiveSync가 스스로 기록하는 삭제 한도(${limit}개)보다 많아서, 동기화를 시작하기 전에 멈췄습니다. 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다.\n\n${paths}\n\n전체 목록은 로그에 있습니다. 백업 복원이나 클라우드 폴더 동기화가 덜 끝나서 보관함 폴더가 온전하지 않은 것이라면, LiveSync를 멈춘 채로 두고 파일이 돌아온 뒤 Obsidian을 다시 시작하세요. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 이번 한 번만 삭제로 기록할 수 있습니다.",
+        def: "${count} files are in the local database but missing from this vault. That is more than the ${limit} deletions which Self-hosted LiveSync records without confirmation, so it has stopped before starting synchronisation. Recording them as deleted would delete them on every device.\n\n${paths}\n\nIf the vault folder is incomplete, for example because a restore or a cloud folder has not finished, keep LiveSync stopped, wait until the files are back, and restart Obsidian. If you deleted, moved, or renamed these files on purpose, you can record the deletions this once. LiveSync counts again before it records anything, and asks again if other files are missing by then.\n\nThis choice is offered when Obsidian starts. Restart Obsidian to see it again.",
+        ko: "로컬 데이터베이스에는 있는데 이 보관함에 없는 파일이 ${count}개입니다. Self-hosted LiveSync가 확인 없이 기록하는 삭제 한도(${limit}개)보다 많아서, 동기화를 시작하기 전에 멈췄습니다. 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다.\n\n${paths}\n\n백업 복원이나 클라우드 폴더 동기화가 덜 끝나서 보관함 폴더가 온전하지 않은 것이라면, LiveSync를 멈춘 채로 두고 파일이 돌아온 뒤 Obsidian을 다시 시작하세요. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 이번 한 번만 삭제로 기록할 수 있습니다. 기록하기 전에 다시 세어 보고, 그사이 다른 파일이 없어졌으면 다시 묻습니다.\n\n이 선택은 Obsidian을 시작할 때 나옵니다. 다시 보려면 Obsidian을 다시 시작하세요.",
     },
     "moduleLiveSyncMain.msgScramEnabled": {
         def: "Self-hosted LiveSync has been configured to ignore some events. Is this correct?\n\n| Type | Status | Note |\n|:---:|:---:|---|\n| Storage Events | ${fileWatchingStatus} | Every modification will be ignored |\n| Database Events | ${parseReplicationStatus} | Every synchronised change will be postponed |\n\nDo you want to resume them and restart Obsidian?\n\n> [!DETAILS]-\n> These flags are set by the plug-in while rebuilding, or fetching. If the process ends abnormally, it may be kept unintended.\n> If you are not sure, you can try to rerun these processes. Make sure to back your vault up.\n",
@@ -5202,6 +5202,10 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         ru: "Продолжить и перезапустить Obsidian",
         zh: "恢复并重启 Obsidian",
         "zh-tw": "恢復並重新啟動 Obsidian",
+    },
+    "moduleLiveSyncMain.titleAllOfflineDeletions": {
+        def: "All ${count} paths",
+        ko: "전체 경로 ${count}개",
     },
     "moduleLiveSyncMain.titleOfflineDeletionsStopped": {
         def: "Many files are missing from this vault",
@@ -7866,8 +7870,8 @@ export const allMessages: Readonly<Record<string, Readonly<Record<string, string
         ko: "…외 ${count}개",
     },
     "offlineScanner.msgOfflineDeletionLimitExceeded": {
-        def: "The scan stopped before reconciling any file. ${count} files are in the local database but missing from storage, and recording them as deleted would delete them on every device. A scan records up to ${limit} such deletions without confirmation.\n\n${paths}\n\nEvery path is logged at the information level. Before scanning again, check that the vault folder is complete: a restore from a backup has finished, a network or cloud folder is fully available, and no other tool is still rewriting the folder. If the files were deleted, moved, or renamed on purpose, allow the deletions for one scan.",
-        ko: "파일을 하나도 처리하지 않고 스캔을 멈췄습니다. 로컬 데이터베이스에는 있는데 저장소에 없는 파일이 ${count}개이고, 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다. 스캔이 확인 없이 기록하는 삭제는 ${limit}개까지입니다.\n\n${paths}\n\n모든 경로는 정보 수준 로그에 있습니다. 다시 스캔하기 전에 보관함 폴더가 온전한지 확인하세요. 백업 복원이 끝났는지, 네트워크·클라우드 폴더가 모두 준비됐는지, 다른 도구가 폴더를 고쳐 쓰는 중은 아닌지 봅니다. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 한 번의 스캔에 한해 삭제를 허락하세요.",
+        def: "The scan stopped before reconciling any file. ${count} files are in the local database but missing from storage, and recording them as deleted would delete them on every device. A scan records up to ${limit} such deletions without confirmation.\n\n${paths}\n\nThe paths are listed in the dialogue which is shown when Obsidian starts. Before scanning again, check that the vault folder is complete: a restore from a backup has finished, a network or cloud folder is fully available, and no other tool is still rewriting the folder. If the files were deleted, moved, or renamed on purpose, choose 'Record the deletions this once' in that dialogue.",
+        ko: "파일을 하나도 처리하지 않고 스캔을 멈췄습니다. 로컬 데이터베이스에는 있는데 저장소에 없는 파일이 ${count}개이고, 이 파일들을 삭제로 기록하면 모든 기기에서 지워집니다. 스캔이 확인 없이 기록하는 삭제는 ${limit}개까지입니다.\n\n${paths}\n\n경로는 Obsidian을 시작할 때 뜨는 창에 있습니다. 다시 스캔하기 전에 보관함 폴더가 온전한지 확인하세요. 백업 복원이 끝났는지, 네트워크·클라우드 폴더가 모두 준비됐는지, 다른 도구가 폴더를 고쳐 쓰는 중은 아닌지 봅니다. 직접 지우거나 옮기거나 이름을 바꾼 파일이 맞다면 그 창에서 '이번만 삭제로 기록'을 고르세요.",
     },
     Ok: {
         def: "Ok",

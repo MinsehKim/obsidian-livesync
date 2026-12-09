@@ -15,13 +15,13 @@ vi.mock("@/common/events.ts", () => ({
 }));
 
 vi.mock("@/common/translation", () => ({
-    // Keys stand for their messages. The dialogue about a stopped start-up scan keeps its placeholders.
+    // Keys stand for their messages. The dialogue about a stopped start-up scan keeps its placeholder.
     $msg: (message: string, params: Record<string, string> = {}) =>
-        message === "moduleLiveSyncMain.msgOfflineDeletionsStopped"
-            ? `${params.count} files, limit ${params.limit}:\n\${paths}\nend`
-            : message === "moduleLiveSyncMain.msgMoreOfflineDeletions"
-              ? `and ${params.count} more`
-              : message,
+        ({
+            "moduleLiveSyncMain.msgOfflineDeletionsStopped": `${params.count} files, limit ${params.limit}:\n\${paths}\nend`,
+            "moduleLiveSyncMain.msgMoreOfflineDeletions": `and ${params.count} more`,
+            "moduleLiveSyncMain.titleAllOfflineDeletions": `All ${params.count} paths`,
+        })[message] ?? message,
     setLang: vi.fn(),
 }));
 
@@ -29,7 +29,7 @@ vi.mock("@vrtmrz/livesync-commonlib/compat/worker/bgWorker", () => ({
     initialiseWorkerModule: vi.fn(),
 }));
 
-import { ModuleLiveSyncMain } from "./ModuleLiveSyncMain.ts";
+import { asInlineCode, listOfflineDeletionPaths, ModuleLiveSyncMain } from "./ModuleLiveSyncMain.ts";
 
 describe("ModuleLiveSyncMain", () => {
     it.each(["unlock", "cancel"] as const)(
@@ -343,14 +343,21 @@ describe("ModuleLiveSyncMain", () => {
     describe("a start-up scan which stopped because many files are missing", () => {
         const KEEP = "moduleLiveSyncMain.optionKeepLiveSyncStopped";
         const RECORD = "moduleLiveSyncMain.optionRecordDeletionsOnce";
+        const LIMIT = 10;
         type ScanOptions = {
+            strictContentCheck: boolean;
             ignoreOfflineDeletionLimit?: boolean;
             onOfflineDeletionLimitExceeded: (report: { paths: string[]; limit: number }) => void;
         };
 
-        /** A host whose first initialisation stops for `paths`, and whose later ones return `afterwards`. */
-        function stoppedHost(paths: string[], answer: string | false, afterwards: boolean | string = true) {
+        /**
+         * A host whose scan stops, as the library does, while more files than the limit are missing and the scan was
+         * not asked to ignore the limit. Otherwise the scan records what is missing and returns `outcome`.
+         */
+        function stoppedHost(initiallyMissing: string[], answers: (string | false)[]) {
+            const state = { missing: [...initiallyMissing], outcome: true as boolean | string };
             const optionsSeen: ScanOptions[] = [];
+            const recorded: string[] = [];
             const initialiseDatabase = vi.fn(
                 async (
                     _notice: boolean,
@@ -360,14 +367,21 @@ describe("ModuleLiveSyncMain", () => {
                     options: ScanOptions
                 ) => {
                     optionsSeen.push(options);
-                    if (optionsSeen.length === 1) {
-                        options.onOfflineDeletionLimitExceeded({ paths, limit: 10 });
+                    if (state.missing.length > LIMIT && options.ignoreOfflineDeletionLimit !== true) {
+                        options.onOfflineDeletionLimitExceeded({ paths: [...state.missing], limit: LIMIT });
                         return false;
                     }
-                    return afterwards;
+                    if (state.outcome !== false) recorded.push(...state.missing);
+                    return state.outcome;
                 }
             );
-            const askSelectStringDialogue = vi.fn(async () => answer);
+            /** What happens while each dialogue is open, by the number of the dialogue. */
+            const whileOpen: (() => void)[] = [];
+            const askSelectStringDialogue = vi.fn(async (_message: string) => {
+                const asked = askSelectStringDialogue.mock.calls.length - 1;
+                whileOpen[asked]?.();
+                return answers[asked] ?? false;
+            });
             const appLifecycle = {
                 onLayoutReady: vi.fn(async () => true),
                 onFirstInitialise: vi.fn(async () => true),
@@ -376,7 +390,7 @@ describe("ModuleLiveSyncMain", () => {
             const log = vi.fn();
             const host = {
                 core: {
-                    startupDatabaseOptions: {},
+                    startupDatabaseOptions: {} as { ignoreOfflineDeletionLimit?: boolean },
                     confirm: { askSelectStringDialogue },
                     services: { appLifecycle },
                 },
@@ -388,29 +402,45 @@ describe("ModuleLiveSyncMain", () => {
                 },
                 settings: { suspendFileWatching: false, suspendParseReplicationResult: false },
                 _log: log,
-                _askToRecordOfflineDeletionsOnce: ModuleLiveSyncMain.prototype._askToRecordOfflineDeletionsOnce,
+                askToRecordOfflineDeletionsOnce: ModuleLiveSyncMain.prototype.askToRecordOfflineDeletionsOnce,
             };
-            return { host, initialiseDatabase, askSelectStringDialogue, appLifecycle, log, optionsSeen };
+            return {
+                host,
+                state,
+                initialiseDatabase,
+                askSelectStringDialogue,
+                whileOpen,
+                appLifecycle,
+                log,
+                optionsSeen,
+                recorded,
+            };
         }
         const start = (host: unknown) => ModuleLiveSyncMain.prototype._onLiveSyncReady.call(host as never);
-        const paths = Array.from({ length: 12 }, (_, i) => `Folder/note-${i + 1}.md`);
+        const notes = (from: number, count: number) =>
+            Array.from({ length: count }, (_, i) => `Folder/note-${from + i}.md`);
+        const paths = notes(1, 12);
+        const messageOf = (f: ReturnType<typeof stoppedHost>, asked = 0) =>
+            f.askSelectStringDialogue.mock.calls[asked][0];
+        const FAILED_NOTICE = ["Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE] as const;
 
         it.each([
             ["chooses to keep LiveSync stopped", KEEP],
             ["dismisses the dialogue", false],
         ] as const)("stays stopped when the person %s", async (_name, answer) => {
-            const f = stoppedHost(paths, answer);
+            const f = stoppedHost(paths, [answer]);
 
             await expect(start(f.host)).resolves.toBe(false);
 
             expect(f.askSelectStringDialogue).toHaveBeenCalledOnce();
             expect(f.initialiseDatabase).toHaveBeenCalledOnce();
+            expect(f.recorded).toEqual([]);
             expect(f.appLifecycle.onFirstInitialise).not.toHaveBeenCalled();
-            expect(f.log).toHaveBeenCalledWith("Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE);
+            expect(f.log).toHaveBeenCalledWith(...FAILED_NOTICE);
         });
 
         it("offers to keep LiveSync stopped first and by default", async () => {
-            const f = stoppedHost(paths, KEEP);
+            const f = stoppedHost(paths, [KEEP]);
 
             await start(f.host);
 
@@ -422,55 +452,147 @@ describe("ModuleLiveSyncMain", () => {
             expect(buttons).toEqual([KEEP, RECORD]);
             expect(options.defaultAction).toBe(KEEP);
             expect(options.title).toBe("moduleLiveSyncMain.titleOfflineDeletionsStopped");
-            // The number, the limit, the first ten paths, and how many more there are.
+            // The number, the limit, the first ten paths, how many more there are, and a folded list of all of them.
             expect(message).toBe(
                 [
                     "12 files, limit 10:",
                     ...paths.slice(0, 10).map((path) => `- \`${path}\``),
                     "",
                     "and 2 more",
+                    "",
+                    "> [!DETAILS]- All 12 paths",
+                    ...paths.map((path) => `> - \`${path}\``),
                     "end",
                 ].join("\n")
             );
         });
 
         it("shows a path with a dollar sign as it is", async () => {
-            const f = stoppedHost(["Prices/$&.md", "Prices/$1 and $'.md"], KEEP);
+            const odd = ["Prices/$&.md", "Prices/$1 and $'.md", ...notes(1, 9)];
+            const f = stoppedHost(odd, [KEEP]);
 
             await start(f.host);
 
-            const [[message]] = f.askSelectStringDialogue.mock.calls as unknown as [[string]];
-            expect(message).toBe("2 files, limit 10:\n- `Prices/$&.md`\n- `Prices/$1 and $'.md`\nend");
+            expect(messageOf(f)).toContain("11 files, limit 10:\n- `Prices/$&.md`\n- `Prices/$1 and $'.md`\n");
         });
 
-        it("records the deletions for this run when the person chooses to", async () => {
-            const f = stoppedHost(paths, RECORD);
+        it("records the deletions for this run when the person chooses to, after counting again", async () => {
+            const f = stoppedHost(paths, [RECORD]);
 
             await expect(start(f.host)).resolves.toBe(true);
 
-            expect(f.initialiseDatabase).toHaveBeenCalledTimes(2);
-            expect(f.optionsSeen[0].ignoreOfflineDeletionLimit).toBeUndefined();
-            expect(f.optionsSeen[1].ignoreOfflineDeletionLimit).toBe(true);
-            expect(f.initialiseDatabase.mock.calls[1].slice(0, 4)).toEqual(
-                f.initialiseDatabase.mock.calls[0].slice(0, 4)
-            );
+            // The first scan stopped, the scan after the answer stopped on the same paths, and the third ignored the limit.
+            expect(f.askSelectStringDialogue).toHaveBeenCalledOnce();
+            expect(f.optionsSeen.map((options) => options.ignoreOfflineDeletionLimit)).toEqual([
+                undefined,
+                undefined,
+                true,
+            ]);
+            expect(f.optionsSeen[2]).toEqual({ ...f.optionsSeen[0], ignoreOfflineDeletionLimit: true });
+            const calls = f.initialiseDatabase.mock.calls.map((call) => call.slice(0, 4));
+            expect(calls).toEqual([calls[0], calls[0], calls[0]]);
+            expect(f.recorded).toEqual(paths);
             expect(f.appLifecycle.onFirstInitialise).toHaveBeenCalledOnce();
-            expect(f.log).not.toHaveBeenCalledWith("Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE);
+            expect(f.log).not.toHaveBeenCalledWith(...FAILED_NOTICE);
         });
 
-        it("asks once, and reports the failure, when the second initialisation fails as well", async () => {
-            const f = stoppedHost(paths, RECORD, false);
+        it("asks again about files which went missing while the dialogue was open", async () => {
+            const later = notes(101, 12);
+            const f = stoppedHost(paths, [RECORD, KEEP]);
+            f.whileOpen[0] = () => f.state.missing.push(...later);
 
             await expect(start(f.host)).resolves.toBe(false);
 
-            expect(f.initialiseDatabase).toHaveBeenCalledTimes(2);
+            // Nothing was recorded: the second dialogue named all twenty-four, and the person kept LiveSync stopped.
+            expect(f.askSelectStringDialogue).toHaveBeenCalledTimes(2);
+            expect(messageOf(f, 0)).toContain("12 files, limit 10:");
+            expect(messageOf(f, 1)).toContain("24 files, limit 10:");
+            expect(messageOf(f, 1)).toContain(`> - \`${later[11]}\``);
+            expect(f.optionsSeen.every((options) => options.ignoreOfflineDeletionLimit !== true)).toBe(true);
+            expect(f.recorded).toEqual([]);
+            expect(f.log).toHaveBeenCalledWith(...FAILED_NOTICE);
+        });
+
+        it("records only what the person was shown, once the person has chosen it", async () => {
+            const later = notes(101, 12);
+            const f = stoppedHost(paths, [RECORD, RECORD]);
+            f.whileOpen[0] = () => f.state.missing.push(...later);
+
+            await expect(start(f.host)).resolves.toBe(true);
+
+            expect(f.askSelectStringDialogue).toHaveBeenCalledTimes(2);
+            // Stopped, stopped on more files, stopped on the same files after the second answer, then recorded.
+            expect(f.optionsSeen.map((options) => options.ignoreOfflineDeletionLimit)).toEqual([
+                undefined,
+                undefined,
+                undefined,
+                true,
+            ]);
+            expect(f.recorded).toEqual([...paths, ...later]);
+        });
+
+        it("records without asking again when some of the files have returned", async () => {
+            const f = stoppedHost(paths, [RECORD]);
+            f.whileOpen[0] = () => f.state.missing.pop();
+
+            await expect(start(f.host)).resolves.toBe(true);
+
+            // Eleven of the twelve are still missing, and the person chose all of them.
             expect(f.askSelectStringDialogue).toHaveBeenCalledOnce();
-            expect(f.log).toHaveBeenCalledWith("Ui.Common.LocalDatabaseInitialisationFailed", LOG_LEVEL_NOTICE);
+            expect(f.recorded).toEqual(paths.slice(0, 11));
+        });
+
+        it("starts as usual when enough files have returned while the dialogue was open", async () => {
+            const f = stoppedHost(paths, [RECORD]);
+            f.whileOpen[0] = () => f.state.missing.splice(LIMIT);
+
+            await expect(start(f.host)).resolves.toBe(true);
+
+            // The scan after the answer was within the limit, so no scan ignored the limit.
+            expect(f.optionsSeen.map((options) => options.ignoreOfflineDeletionLimit)).toEqual([undefined, undefined]);
+            expect(f.recorded).toEqual(paths.slice(0, LIMIT));
+        });
+
+        it("asks about every file again when other files are missing instead", async () => {
+            const others = notes(201, 12);
+            const f = stoppedHost(paths, [RECORD, KEEP]);
+            f.whileOpen[0] = () => f.state.missing.splice(0, f.state.missing.length, ...others);
+
+            await expect(start(f.host)).resolves.toBe(false);
+
+            expect(f.askSelectStringDialogue).toHaveBeenCalledTimes(2);
+            expect(messageOf(f, 1)).toContain(`- \`${others[0]}\``);
+            expect(f.recorded).toEqual([]);
+        });
+
+        it("reports the failure when the scan after the answer fails for another reason", async () => {
+            const f = stoppedHost(paths, [RECORD]);
+            f.whileOpen[0] = () => {
+                f.state.missing.splice(LIMIT);
+                f.state.outcome = false;
+            };
+
+            await expect(start(f.host)).resolves.toBe(false);
+
+            expect(f.askSelectStringDialogue).toHaveBeenCalledOnce();
+            expect(f.initialiseDatabase).toHaveBeenCalledTimes(2);
+            expect(f.log).toHaveBeenCalledWith(...FAILED_NOTICE);
+        });
+
+        it("asks once, and reports the failure, when the scan which records the deletions fails", async () => {
+            const f = stoppedHost(paths, [RECORD]);
+            f.state.outcome = false;
+
+            await expect(start(f.host)).resolves.toBe(false);
+
+            expect(f.initialiseDatabase).toHaveBeenCalledTimes(3);
+            expect(f.askSelectStringDialogue).toHaveBeenCalledOnce();
+            expect(f.log).toHaveBeenCalledWith(...FAILED_NOTICE);
         });
 
         it("does not ask when the initialisation failed for another reason", async () => {
-            const f = stoppedHost(paths, RECORD);
-            f.initialiseDatabase.mockImplementation(async () => false);
+            const f = stoppedHost(paths.slice(0, LIMIT), [RECORD]);
+            f.state.outcome = false;
 
             await expect(start(f.host)).resolves.toBe(false);
 
@@ -479,19 +601,49 @@ describe("ModuleLiveSyncMain", () => {
         });
 
         it("passes a start-up option which ignores the limit for this run", async () => {
-            const f = stoppedHost(paths, KEEP);
-            (
-                f.host.core.startupDatabaseOptions as { ignoreOfflineDeletionLimit?: boolean }
-            ).ignoreOfflineDeletionLimit = true;
-            f.initialiseDatabase.mockImplementation(async (_n, _r, _s, _f, options: ScanOptions) => {
-                f.optionsSeen.push(options);
-                return true;
-            });
+            const f = stoppedHost(paths, [KEEP]);
+            f.host.core.startupDatabaseOptions.ignoreOfflineDeletionLimit = true;
 
             await expect(start(f.host)).resolves.toBe(true);
 
-            expect(f.optionsSeen[0].ignoreOfflineDeletionLimit).toBe(true);
+            expect(f.optionsSeen.map((options) => options.ignoreOfflineDeletionLimit)).toEqual([true]);
             expect(f.askSelectStringDialogue).not.toHaveBeenCalled();
+            expect(f.recorded).toEqual(paths);
+        });
+    });
+
+    describe("the list of paths in that dialogue", () => {
+        const more = (count: number) => `and ${count} more`;
+        const all = (count: number) => `All ${count} paths`;
+
+        it("writes a path as inline code, whatever backticks it holds", () => {
+            expect(asInlineCode("notes/a.md")).toBe("`notes/a.md`");
+            expect(asInlineCode("notes/a`b.md")).toBe("``notes/a`b.md``");
+            expect(asInlineCode("notes/a``b`c.md")).toBe("```notes/a``b`c.md```");
+            expect(asInlineCode("`quoted`.md")).toBe("`` `quoted`.md ``");
+            expect(asInlineCode("ends with `")).toBe("`` ends with ` ``");
+        });
+
+        it("names every path when there are no more than ten", () => {
+            const few = Array.from({ length: 10 }, (_, i) => `note-${i}.md`);
+
+            expect(listOfflineDeletionPaths(few, more, all)).toBe(few.map((path) => `- \`${path}\``).join("\n"));
+        });
+
+        it("folds the list of all paths, and leaves out those beyond a thousand", () => {
+            const many = Array.from({ length: 1003 }, (_, i) => `note-${i}.md`);
+
+            const lines = listOfflineDeletionPaths(many, more, all).split("\n");
+
+            expect(lines.slice(0, 14)).toEqual([
+                ...many.slice(0, 10).map((path) => `- \`${path}\``),
+                "",
+                "and 993 more",
+                "",
+                "> [!DETAILS]- All 1003 paths",
+            ]);
+            expect(lines.slice(14, 1014)).toEqual(many.slice(0, 1000).map((path) => `> - \`${path}\``));
+            expect(lines.slice(1014)).toEqual([">", "> and 3 more"]);
         });
     });
 });
