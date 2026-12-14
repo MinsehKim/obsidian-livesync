@@ -28,6 +28,8 @@ import {
     createE2eObsidianDeviceLocalState,
     waitForLiveSyncCoreReady,
 } from "../runner/liveSyncWorkflow.ts";
+import { initialiseTemporaryDatabase } from "../runner/forkWorkflow.ts";
+import { LIVESYNC_PLUGIN_EXPRESSION } from "../runner/pluginId.ts";
 import { startObsidianLiveSyncSession, type ObsidianLiveSyncSession } from "../runner/session.ts";
 import { captureObsidianDialogue, waitForVisibleObsidianDialogue, withObsidianPage } from "../runner/ui.ts";
 import { createTemporaryVault } from "../runner/vault.ts";
@@ -88,7 +90,7 @@ type NoteState = {
 function stateProbe(paths: readonly string[]): string {
     return [
         "(async()=>{",
-        `const core=app.plugins.plugins['obsidian-livesync'].core;`,
+        `const core=${LIVESYNC_PLUGIN_EXPRESSION}.core;`,
         "const paths=" + JSON.stringify(paths) + ";",
         "const status=await core.kvDB.get('fileStatusMap')??{};",
         "const keys=Object.keys(status).map(key=>key.toLowerCase());",
@@ -132,39 +134,10 @@ async function waitForStates(
 async function isReady(cliBinary: string, env: NodeJS.ProcessEnv): Promise<boolean> {
     const state = await evalObsidianJson<{ ready: boolean }>(
         cliBinary,
-        `(async()=>JSON.stringify({ready:!!app.plugins.plugins['obsidian-livesync'].core.services.appLifecycle.isReady()}))()`,
+        `(async()=>JSON.stringify({ready:!!${LIVESYNC_PLUGIN_EXPRESSION}.core.services.appLifecycle.isReady()}))()`,
         env
     );
     return state.ready;
-}
-
-/**
- * Initialise the empty database of the new test Vault, then load it as a configured Vault, so that the ordinary
- * local database identity check can run.
- */
-async function initialiseTemporaryDatabase(
-    cliBinary: string,
-    env: NodeJS.ProcessEnv,
-    vaultName: string
-): Promise<void> {
-    await evalObsidianJson<boolean>(
-        cliBinary,
-        [
-            "(async()=>{",
-            "const plugins=app.plugins;",
-            "const core=plugins.plugins['obsidian-livesync'].core;",
-            "const setting=core.services.setting;",
-            `if(app.vault.getName()!==${JSON.stringify(vaultName)}||setting.currentSettings().isConfigured) throw new Error('Expected a new test Vault');`,
-            "await core.rebuilder.resetLocalDatabase();",
-            "if(!setting.currentSettings().localDatabaseIdentity) throw new Error('Missing test database identity');",
-            "await setting.savePartialSettings({isConfigured:true});",
-            "await plugins.disablePlugin('obsidian-livesync');",
-            "await plugins.enablePlugin('obsidian-livesync');",
-            "return JSON.stringify(true);",
-            "})()",
-        ].join(""),
-        env
-    );
 }
 
 async function removeFromDisk(vaultPath: string, paths: readonly string[]): Promise<void> {

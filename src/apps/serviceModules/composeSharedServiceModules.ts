@@ -26,6 +26,7 @@ export function composeSharedServiceModules(
         replication: services.replication,
         storageAccess,
         fileReflectionProvenance: createFileReflectionProvenance(services.keyValueDB),
+        keyValueDB: services.keyValueDB,
     });
 
     const rebuilder = new ServiceRebuilder({

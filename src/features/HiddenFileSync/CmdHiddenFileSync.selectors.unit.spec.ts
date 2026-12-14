@@ -86,6 +86,61 @@ afterEach(async () => {
     for (const fixture of fixtureOwners.splice(0)) await fixture.dispose();
 });
 
+describe("the folder of the plug-in itself", () => {
+    const FORK_FOLDER = ".obsidian/plugins/obsidian-livesync-minseh";
+    // The default ignore patterns of the official release.
+    const DEFAULT_IGNORE = "\\/node_modules\\/, \\/\\.git\\/, \\/obsidian-livesync\\/";
+
+    async function installedAs(id: string, dir: string, ignore = DEFAULT_IGNORE, target = "") {
+        const fixture = await hiddenFiles();
+        Object.assign(fixture.settings, {
+            syncInternalFilesTargetPatterns: target,
+            syncInternalFilesIgnorePatterns: ignore,
+        });
+        Object.assign(fixture.services.context, { plugin: { manifest: { id, dir } } });
+        return fixture;
+    }
+
+    it("is kept out for a copy installed under another ID, which the default ignore pattern does not match", async () => {
+        const { hiddenFileSync } = await installedAs("obsidian-livesync-minseh", FORK_FOLDER);
+
+        expect(hiddenFileSync.isTargetFileInPatterns(`${FORK_FOLDER}/data.json`)).toBe(false);
+        expect(hiddenFileSync.isTargetFileInPatterns(FORK_FOLDER)).toBe(false);
+        expect(hiddenFileSync.isTargetFileInPatterns(`${FORK_FOLDER.toUpperCase()}/data.json`)).toBe(false);
+        expect(hiddenFileSync.isTargetFileInPatterns(`${FORK_FOLDER}-other/data.json`)).toBe(true);
+        expect(hiddenFileSync.isTargetFileInPatterns(".obsidian/plugins/other/data.json")).toBe(true);
+        await expect(hiddenFileSync.isTargetFile(`${FORK_FOLDER}/data.json` as FilePath)).resolves.toBe(false);
+    });
+
+    it("is kept out for such a copy when the ignore patterns are empty", async () => {
+        const { hiddenFileSync } = await installedAs("obsidian-livesync-minseh", FORK_FOLDER, "");
+
+        expect(hiddenFileSync.isTargetFileInPatterns(`${FORK_FOLDER}/data.json`)).toBe(false);
+        expect(hiddenFileSync.isTargetFileInPatterns(FORK_FOLDER)).toBe(false);
+        expect(hiddenFileSync.isTargetFileInPatterns(".obsidian/plugins/other/data.json")).toBe(true);
+    });
+
+    it("is kept out for such a copy when only target patterns are set", async () => {
+        const { hiddenFileSync } = await installedAs("obsidian-livesync-minseh", FORK_FOLDER, "", "\\.json$");
+
+        expect(hiddenFileSync.isTargetFileInPatterns(`${FORK_FOLDER}/data.json`)).toBe(false);
+        expect(hiddenFileSync.isTargetFileInPatterns(".obsidian/plugins/other/data.json")).toBe(true);
+        expect(hiddenFileSync.isTargetFileInPatterns(".obsidian/plugins/other/notes.md")).toBe(false);
+    });
+
+    it("is left to the patterns for the official release", async () => {
+        const official = await installedAs("obsidian-livesync", ".obsidian/plugins/obsidian-livesync");
+        expect(official.hiddenFileSync.isTargetFileInPatterns(".obsidian/plugins/obsidian-livesync/data.json")).toBe(
+            false
+        );
+
+        const withoutIgnore = await installedAs("obsidian-livesync", ".obsidian/plugins/obsidian-livesync", "");
+        expect(
+            withoutIgnore.hiddenFileSync.isTargetFileInPatterns(".obsidian/plugins/obsidian-livesync/data.json")
+        ).toBe(true);
+    });
+});
+
 describe("Hidden File Sync customisation exclusions", () => {
     async function configuredFiles(mode = MODE_PAUSED) {
         const fixture = await hiddenFiles();

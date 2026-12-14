@@ -1,3 +1,4 @@
+import { LIVESYNC_PLUGIN_EXPRESSION } from "./pluginId.ts";
 import { evalObsidianJson } from "./cli.ts";
 import { SERVICE_CONTEXT_MEMBERS } from "../../contracts/serviceContext.ts";
 import { DATABASE_COMPATIBILITY_VERSION_KEY } from "../../../src/serviceFeatures/compatibilityReview.evaluation.ts";
@@ -303,7 +304,7 @@ export async function waitForLiveSyncCoreReady(
                 cliBinary,
                 [
                     "(async()=>{",
-                    "const core=app.plugins.plugins['obsidian-livesync']?.core;",
+                    `const core=${LIVESYNC_PLUGIN_EXPRESSION}?.core;`,
                     "if(!core) return JSON.stringify({databaseReady:false,appReady:false});",
                     "const settings=core.services.setting.currentSettings();",
                     "return JSON.stringify({",

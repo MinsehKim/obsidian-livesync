@@ -18,7 +18,8 @@ export class ModuleObsidianSettingDialogue extends AbstractObsidianModule {
     }
 
     openSetting() {
-        openObsidianSettings(this.app, "obsidian-livesync");
+        // The settings tab carries the ID of the installed plug-in, which a fork can change.
+        openObsidianSettings(this.app, this.plugin.manifest.id);
     }
 
     get appId() {

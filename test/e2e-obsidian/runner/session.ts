@@ -1,3 +1,4 @@
+import { LIVESYNC_PLUGIN_ID } from "./pluginId.ts";
 import {
     startObsidianPluginSession,
     type ObsidianPluginSession,
@@ -28,7 +29,7 @@ export async function startObsidianLiveSyncSession(
         binary: options.binary,
         cliBinary: options.cliBinary,
         vault: options.vault,
-        pluginId: "obsidian-livesync",
+        pluginId: LIVESYNC_PLUGIN_ID,
         artifactRoot: options.artifactRoot ?? process.cwd(),
         startupGraceMs: options.startupGraceMs,
         pluginData: options.pluginData,
