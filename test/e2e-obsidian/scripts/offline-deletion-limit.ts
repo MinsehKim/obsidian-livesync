@@ -9,10 +9,10 @@
  *    the keyboard focus, keeps Self-hosted LiveSync stopped: it is not ready, no Metadata is deleted, no note is
  *    written back, and the last-seen records stay;
  * 2. nothing is remembered: the next start stops and asks again, and a dismissed dialogue keeps the plug-in stopped;
- * 3. eleven more notes are removed while the dialogue is open, which is more than the limit: choosing to record
- *    the deletions records nothing yet, because the scan which follows stops again and the dialogue names all
- *    twenty-eight; choosing it again records the twenty-eight and nothing else, after which Self-hosted
- *    LiveSync is ready;
+ * 3. one more note is removed while the dialogue is open: choosing to record the deletions records nothing yet,
+ *    because the scan which follows finds a missing note which the person was not shown, stops again, and the
+ *    dialogue names all eighteen; choosing it again records the eighteen and nothing else, after which
+ *    Self-hosted LiveSync is ready;
  * 4. five removed notes stay under the limit and are recorded at start-up without a dialogue.
  *
  * No remote service is required. Set E2E_OFFLINE_DELETION_LANGUAGE=ko to run the scenario with the Korean
@@ -64,7 +64,7 @@ const labels =
 
 const noteCount = 40;
 const overLimitCount = 17;
-const meanwhileCount = 11;
+const meanwhileCount = 1;
 const underLimitCount = 5;
 const expectedLimit = 10;
 const listedCount = 10;
@@ -335,14 +335,14 @@ async function main(): Promise<void> {
         console.log("2. The next start asked again, and dismissing the dialogue kept Self-hosted LiveSync stopped.");
         await stop();
 
-        // 3. More notes are removed while the dialogue is open. Choosing to record does not record them unseen.
+        // 3. One more note is removed while the dialogue is open. Choosing to record does not record it unseen.
         await restart();
         await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-first.png`, overLimitPaths);
         await removeFromDisk(vault.path, meanwhilePaths);
         await waitForStates(cliBinary, session!.cliEnv, meanwhilePaths, "Notes removed meanwhile", (s) => !s.exists);
         await answerDialogue(session!, labels.record);
-        // The scan which follows the answer finds eleven unconfirmed files missing, which is more than the limit.
-        // It stops again, and the dialogue names all twenty-eight.
+        // The scan which follows the answer finds a missing note which the person was not shown. It stops again,
+        // and the dialogue names all eighteen.
         const nowMissing = [...overLimitPaths, ...meanwhilePaths];
         await captureDialogue(session!, `offline-deletion-stop-${language || "en"}-recount.png`, nowMissing);
         const unseen = await readStates(cliBinary, session!.cliEnv, nowMissing);
@@ -368,9 +368,7 @@ async function main(): Promise<void> {
             (s) => s.exists && s.hasMetadata && !s.metadataDeleted
         );
         assertEqual(await dialogueIsVisible(session!), false, "The dialogue opened once more after the last answer.");
-        console.log(
-            "3. Notes removed while the dialogue was open were asked about before the twenty-eight were recorded."
-        );
+        console.log("3. A note removed while the dialogue was open was asked about before the eighteen were recorded.");
         await stop();
 
         // 4. Under the limit: recorded at start-up without a dialogue.

@@ -1188,7 +1188,7 @@ offlineDeletionReview:
 
         ${paths}
 
-        If the Vault folder is incomplete, for example because a restore or a cloud folder has not finished, keep Self-hosted LiveSync stopped, wait until the files are back, and restart Obsidian. If you deleted, moved, or renamed these files on purpose, you can record the deletions this once. Self-hosted LiveSync then checks the Vault again, and asks again if many other files are missing by then.
+        If the Vault folder is incomplete, for example because a restore or a cloud folder has not finished, keep Self-hosted LiveSync stopped, wait until the files are back, and restart Obsidian. If you deleted, moved, or renamed these files on purpose, you can record the deletions this once. Self-hosted LiveSync then checks the Vault again. If more than ${limit} files are missing and any of them is not one of these files, it asks again and records nothing.
 
         This choice is offered when Obsidian starts. Restart Obsidian to see it again.
     optionKeepStopped: Keep Self-hosted LiveSync stopped

@@ -85,7 +85,7 @@ describe("the dialogue about a stopped start-up scan", () => {
         const { message } = await ask(twelve);
 
         expect(message).toContain(
-            "Self-hosted LiveSync then checks the Vault again, and asks again if many other files are missing by then."
+            "Self-hosted LiveSync then checks the Vault again. If more than 10 files are missing and any of them is not one of these files, it asks again and records nothing."
         );
         expect(message.endsWith("This choice is offered when Obsidian starts. Restart Obsidian to see it again.")).toBe(
             true

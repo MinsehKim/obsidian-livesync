@@ -114,7 +114,7 @@ The dialogue gives the number of missing files, names the first ten, and folds a
 Then choose one of the two actions:
 
 - **Keep Self-hosted LiveSync stopped** is the default, and closing the dialogue has the same effect. Nothing is recorded. Use it when files are missing by mistake, or when you are not sure. Wait until the files are back, then restart Obsidian.
-- **Record the deletions this once** is for files which you deleted, moved, or renamed on purpose. Self-hosted LiveSync then checks the Vault again. It records the files which the dialogue showed, and it asks again if more other files than the limit are missing by then. The recorded deletions then reach the other devices.
+- **Record the deletions this once** is for files which you deleted, moved, or renamed on purpose. Self-hosted LiveSync then checks the Vault again. If more files than the limit are missing and any of them is not one of the files which the dialogue was about, it records nothing and asks again about all of them. Otherwise it records the missing files, and the recorded deletions then reach the other devices.
 
 Either answer applies to that start-up only, and the dialogue is offered when Obsidian starts. To see it again, restart Obsidian.
 
